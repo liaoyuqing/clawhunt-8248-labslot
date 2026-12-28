@@ -1,0 +1,7 @@
+== compose cold start 2 (fresh volume after down -v) ==
+date(UTC): 
+2026-12-28T17:37:34Z
+healthy=True
+api running healthy | db running healthy
+health: {"status":"ok","database":"ok"} HTTP=200
+login_http=200

@@ -1,0 +1,16 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.14, pytest-8.3.4, pluggy-1.7.0
+rootdir: <work>\repo\verifier
+configfile: pytest.ini
+plugins: anyio-4.16.0
+collected 46 items
+
+verifier\tests\test_c1_team.py ........                                  [ 17%]
+verifier\tests\test_c2_package.py .......                                [ 32%]
+verifier\tests\test_c3_waitlist.py .............                         [ 60%]
+verifier\tests\test_c4_pricing.py ........                               [ 78%]
+verifier\tests\test_concurrency.py ...                                   [ 84%]
+verifier\tests\test_legacy.py .......                                    [100%]
+
+======================== 46 passed in 88.38s (0:01:28) ========================
+[run_variant] variant=reference exit=0

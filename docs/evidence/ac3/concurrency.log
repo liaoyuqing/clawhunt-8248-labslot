@@ -1,0 +1,13 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.14, pytest-8.3.4, pluggy-1.7.0 -- <work>\.venv\Scripts\python.exe
+rootdir: <work>\repo\verifier
+configfile: pytest.ini
+plugins: anyio-4.16.0
+collecting ... collected 3 items
+
+verifier\tests\test_concurrency.py::test_concurrency_32_same_instrument_one_winner PASSED [ 33%]
+verifier\tests\test_concurrency.py::test_concurrency_32_shared_rotor_one_winner PASSED [ 66%]
+verifier\tests\test_concurrency.py::test_concurrency_32_waitlist_accept_one_winner PASSED [100%]
+
+============================== 3 passed in 7.51s ==============================
+[run_variant] variant=reference exit=0

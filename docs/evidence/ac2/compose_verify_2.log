@@ -1,0 +1,74 @@
+docker :  Container repo-db-1 Running 
+所在位置 行:13 字符: 1
++ docker compose --profile verify run --rm verifier 2>&1 | Tee-Object - ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ( Container repo-db-1 Running :String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+ Container repo-api-1 Running 
+ Container repo-db-1 Waiting 
+ Container repo-db-1 Healthy 
+ Container repo-api-1 Waiting 
+ Container repo-api-1 Healthy 
+ Container repo-verifier-run-d6209ccccbd0 Creating 
+ Container repo-verifier-run-d6209ccccbd0 Created 
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-8.3.4, pluggy-1.7.0 -- /usr/local/bin/python
+rootdir: /repo/verifier
+configfile: pytest.ini
+plugins: anyio-4.16.0
+collecting ... collected 51 items
+
+verifier/tests/test_c1_team.py::test_team_account_visibility_and_no_team PASSED [  1%]
+verifier/tests/test_c1_team.py::test_authorization_crud_visibility_and_revocation PASSED [  3%]
+verifier/tests/test_c1_team.py::test_authorization_is_judged_at_booking_start_not_creation PASSED [  5%]
+verifier/tests/test_c1_team.py::test_authorization_expired_at_creation_but_valid_at_past_start PASSED [  7%]
+verifier/tests/test_c1_team.py::test_revoked_authorization_denies_team_booking PASSED [  9%]
+verifier/tests/test_c1_team.py::test_team_booking_validation_and_identity_spoofing PASSED [ 11%]
+verifier/tests/test_c1_team.py::test_team_insufficient_funds_returns_402_without_booking_or_hold PASSED [ 13%]
+verifier/tests/test_c1_team.py::test_topup_leader_only_validation_and_balance PASSED [ 15%]
+verifier/tests/test_c2_package.py::test_cross_day_and_multi_day_bookings_are_allowed PASSED [ 17%]
+verifier/tests/test_c2_package.py::test_required_rotor_set_must_match_exactly PASSED [ 19%]
+verifier/tests/test_c2_package.py::test_half_open_adjacency_and_overlap_conflicts PASSED [ 21%]
+verifier/tests/test_c2_package.py::test_shared_required_rotor_conflicts_across_instruments PASSED [ 23%]
+verifier/tests/test_c2_package.py::test_failed_package_is_atomic_no_hold_no_charge PASSED [ 25%]
+verifier/tests/test_c2_package.py::test_maintenance_on_rotor_and_instrument PASSED [ 27%]
+verifier/tests/test_c2_package.py::test_availability_filter_checks_instrument_and_all_rotors PASSED [ 29%]
+verifier/tests/test_c3_waitlist.py::test_waitlist_create_shape_validation_and_no_free_slot_needed PASSED [ 31%]
+verifier/tests/test_c3_waitlist.py::test_waitlist_list_is_own_only_and_ordered PASSED [ 33%]
+verifier/tests/test_c3_waitlist.py::test_cancel_booking_offers_first_created_overlapping_waiting_entry PASSED [ 35%]
+verifier/tests/test_c3_waitlist.py::test_offer_accept_creates_booking_once_and_blocks_repeat PASSED [ 37%]
+verifier/tests/test_c3_waitlist.py::test_offer_reserves_rotor_and_accepts_on_team_account PASSED [ 39%]
+verifier/tests/test_c3_waitlist.py::test_offer_skips_revoked_authorization_and_insufficient_balance PASSED [ 41%]
+verifier/tests/test_c3_waitlist.py::test_offer_skips_entries_whose_window_is_still_occupied PASSED [ 43%]
+verifier/tests/test_c3_waitlist.py::test_cancel_or_delete_offered_releases_hold_and_dispatches_next PASSED [ 45%]
+verifier/tests/test_c3_waitlist.py::test_waitlist_cross_midnight_offer_accept_billing PASSED [ 47%]
+verifier/tests/test_c3_waitlist.py::test_team_leader_waitlist_offer_when_balance_covers_current_price PASSED [ 49%]
+verifier/tests/test_c3_waitlist.py::test_waitlist_acceptance_uses_price_version_at_accept_time PASSED [ 50%]
+verifier/tests/test_c3_waitlist.py::test_accept_insufficient_funds_keeps_entry_offered PASSED [ 52%]
+verifier/tests/test_c3_waitlist.py::test_offer_expiry_direct_accept_get_and_delete PASSED [ 54%]
+verifier/tests/test_c4_pricing.py::test_price_versions_seed_migration_and_public_history PASSED [ 56%]
+verifier/tests/test_c4_pricing.py::test_admin_price_change_permissions_validation_and_versioning PASSED [ 58%]
+verifier/tests/test_c4_pricing.py::test_quote_public_billing_edges_and_no_side_checks PASSED [ 60%]
+verifier/tests/test_c4_pricing.py::test_booking_bill_fields_personal_team_and_rotor PASSED [ 62%]
+verifier/tests/test_c4_pricing.py::test_price_version_frozen_at_creation_and_refund_at_original_price PASSED [ 64%]
+verifier/tests/test_c4_pricing.py::test_team_refund_is_original_price_to_team_account PASSED [ 66%]
+verifier/tests/test_c4_pricing.py::test_cancel_refunds_only_its_own_order PASSED [ 68%]
+verifier/tests/test_c4_pricing.py::test_instrument_price_filter_uses_current_half_hour_price PASSED [ 70%]
+verifier/tests/test_concurrency.py::test_concurrency_32_same_instrument_one_winner PASSED [ 72%]
+verifier/tests/test_concurrency.py::test_concurrency_32_shared_rotor_one_winner PASSED [ 74%]
+verifier/tests/test_concurrency.py::test_concurrency_32_waitlist_accept_one_winner PASSED [ 76%]
+verifier/tests/test_legacy.py::test_health_login_logout_and_me PASSED    [ 78%]
+verifier/tests/test_legacy.py::test_anonymous_cannot_use_booking_or_admin_endpoints PASSED [ 80%]
+verifier/tests/test_legacy.py::test_instrument_list_category_price_filters_and_detail PASSED [ 82%]
+verifier/tests/test_legacy.py::test_personal_booking_price_deduction_visibility_and_cancel PASSED [ 84%]
+verifier/tests/test_legacy.py::test_booking_list_order_and_isolation PASSED [ 86%]
+verifier/tests/test_legacy.py::test_personal_booking_validation_conflict_and_half_open_boundaries PASSED [ 88%]
+verifier/tests/test_legacy.py::test_admin_maintenance_legacy_flow PASSED [ 90%]
+verifier/tests/test_ui.py::test_ui_login_category_filter_and_package_booking_bill PASSED [ 92%]
+verifier/tests/test_ui.py::test_ui_team_leader_authorization_topup_and_member_readonly PASSED [ 94%]
+verifier/tests/test_ui.py::test_ui_waitlist_countdown_accept_cancel_and_error_message PASSED [ 96%]
+verifier/tests/test_ui.py::test_ui_waitlist_offer_expires_and_hides_valid_offer PASSED [ 98%]
+verifier/tests/test_ui.py::test_ui_responsive_no_horizontal_scroll_and_tab_reachability PASSED [100%]
+
+======================== 51 passed in 129.87s (0:02:09) ========================

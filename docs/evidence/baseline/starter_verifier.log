@@ -1,0 +1,936 @@
+FFFFFFFFFF.FFFFFFFFFFFFFFFFFFFFFFFFFFFF.......                           [100%]
+================================== FAILURES ===================================
+__________________ test_team_account_visibility_and_no_team ___________________
+
+admin = <conftest.Actor object at 0x0000026AEBB3F170>
+prof_lin = <conftest.Actor object at 0x0000026AEBE45D00>
+chen = <conftest.Actor object at 0x0000026AEBE94D70>
+wang = <conftest.Actor object at 0x0000026AEBE961B0>
+prof_zhao = <conftest.Actor object at 0x0000026AEBE97500>
+prof_qian = <conftest.Actor object at 0x0000026AEBE9C110>
+lin_xue = <conftest.Actor object at 0x0000026AEBE9D520>
+anon = <conftest.Actor object at 0x0000026AEBE9EA50>
+
+    def test_team_account_visibility_and_no_team(admin, prof_lin, chen, wang, prof_zhao, prof_qian, lin_xue, anon):
+>       account = chen.team_account()
+
+verifier\tests\test_c1_team.py:12: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBE94D70>
+
+    def team_account(self) -> dict:
+        resp = self.get("/api/team/account")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/team/account -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:175: AssertionError
+______________ test_authorization_crud_visibility_and_revocation ______________
+
+prof_lin = <conftest.Actor object at 0x0000026AEBE9C800>
+chen = <conftest.Actor object at 0x0000026AEBEA40E0>
+wang = <conftest.Actor object at 0x0000026AEBEA5880>
+li_na = <conftest.Actor object at 0x0000026AEBEA6BA0>
+prof_zhao = <conftest.Actor object at 0x0000026AEBCF1070>
+day = <conftest.Slot object at 0x0000026AEBE9FFE0>
+
+    def test_authorization_crud_visibility_and_revocation(prof_lin, chen, wang, li_na, prof_zhao, day):
+>       team1 = prof_lin.team_id()
+
+verifier\tests\test_c1_team.py:27: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\conftest.py:185: in team_id
+    body = self.team_account()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBE9C800>
+
+    def team_account(self) -> dict:
+        resp = self.get("/api/team/account")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/team/account -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:175: AssertionError
+_________ test_authorization_is_judged_at_booking_start_not_creation __________
+
+prof_lin = <conftest.Actor object at 0x0000026AEBE9EEA0>
+chen = <conftest.Actor object at 0x0000026AEBE9E8D0>
+wang = <conftest.Actor object at 0x0000026AEBE9CFB0>
+day = <conftest.Slot object at 0x0000026AEBE9C1A0>
+
+    def test_authorization_is_judged_at_booking_start_not_creation(prof_lin, chen, wang, day):
+        bal_id = chen.instrument_id("BAL-01")
+>       half_price, _ = chen.current_price(bal_id)
+
+verifier\tests\test_c1_team.py:94: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\conftest.py:234: in current_price
+    versions = self.prices(instrument_id)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBE9E8D0>, instrument_id = 5
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/5/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+_______ test_authorization_expired_at_creation_but_valid_at_past_start ________
+
+prof_lin = <conftest.Actor object at 0x0000026AEBE95A30>
+chen = <conftest.Actor object at 0x0000026AEBE95EE0>
+
+    def test_authorization_expired_at_creation_but_valid_at_past_start(prof_lin, chen):
+        bal_id = chen.instrument_id("BAL-01")
+>       team1 = chen.team_id()
+
+verifier\tests\test_c1_team.py:150: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\conftest.py:185: in team_id
+    body = self.team_account()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBE95EE0>
+
+    def team_account(self) -> dict:
+        resp = self.get("/api/team/account")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/team/account -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:175: AssertionError
+_______________ test_revoked_authorization_denies_team_booking ________________
+
+prof_lin = <conftest.Actor object at 0x0000026AEBE97470>
+wang = <conftest.Actor object at 0x0000026AEBCF2F60>
+day = <conftest.Slot object at 0x0000026AEBD907A0>
+
+    def test_revoked_authorization_denies_team_booking(prof_lin, wang, day):
+        bal_id = wang.instrument_id("BAL-01")
+        auth = prof_lin.authorize(wang.id, day.at(10, 0), day.at(12, 0))
+>       assert auth.status_code == 201, show(auth)
+E       AssertionError: POST http://win-csk7pm8r800:63830/api/team/authorizations -> 404: {"detail":"Not Found"}
+E       assert 404 == 201
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\tests\test_c1_team.py:174: AssertionError
+_____________ test_team_booking_validation_and_identity_spoofing ______________
+
+admin = <conftest.Actor object at 0x0000026AEBD92120>
+prof_lin = <conftest.Actor object at 0x0000026AEBD92F30>
+chen = <conftest.Actor object at 0x0000026AEBB48260>
+wang = <conftest.Actor object at 0x0000026AEBB495E0>
+prof_zhao = <conftest.Actor object at 0x0000026AEBB4A990>
+lin_xue = <conftest.Actor object at 0x0000026AEBB4BE30>
+anon = <conftest.Actor object at 0x0000026AEBB5CDD0>
+day = <conftest.Slot object at 0x0000026AEBB5D340>
+
+    def test_team_booking_validation_and_identity_spoofing(admin, prof_lin, chen, wang, prof_zhao, lin_xue, anon, day):
+        bal_id = chen.instrument_id("BAL-01")
+        mic_id = chen.instrument_id("MIC-01")
+>       half_price, _ = chen.current_price(bal_id)
+
+verifier\tests\test_c1_team.py:188: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\conftest.py:234: in current_price
+    versions = self.prices(instrument_id)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBB48260>, instrument_id = 5
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/5/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+______ test_team_insufficient_funds_returns_402_without_booking_or_hold _______
+
+admin = <conftest.Actor object at 0x0000026AEBB5F740>
+prof_qian = <conftest.Actor object at 0x0000026AEBB5DE80>
+prof_zhao = <conftest.Actor object at 0x0000026AEBB2CE60>
+day = <conftest.Slot object at 0x0000026AEBB2E1B0>
+
+    def test_team_insufficient_funds_returns_402_without_booking_or_hold(admin, prof_qian, prof_zhao, day):
+        mic_id = admin.instrument_id("MIC-01")
+        start, end = day.at(10, 0), day.at(10, 30)
+        # team 3 has a seed balance of 100 cents and this verifier never tops it up.
+>       assert prof_qian.team_balance() == 100
+
+verifier\tests\test_c1_team.py:271: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\conftest.py:179: in team_balance
+    body = self.team_account()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBB5DE80>
+
+    def team_account(self) -> dict:
+        resp = self.get("/api/team/account")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/team/account -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:175: AssertionError
+________________ test_topup_leader_only_validation_and_balance ________________
+
+prof_lin = <conftest.Actor object at 0x0000026AEBB2F9E0>
+chen = <conftest.Actor object at 0x0000026AEBB308C0>
+prof_zhao = <conftest.Actor object at 0x0000026AEBB31C70>
+lin_xue = <conftest.Actor object at 0x0000026AEBB32F90>
+day = <conftest.Slot object at 0x0000026AEBB586E0>
+
+    def test_topup_leader_only_validation_and_balance(prof_lin, chen, prof_zhao, lin_xue, day):
+>       team1_before = prof_lin.team_balance()
+
+verifier\tests\test_c1_team.py:288: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\conftest.py:179: in team_balance
+    body = self.team_account()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBB2F9E0>
+
+    def team_account(self) -> dict:
+        resp = self.get("/api/team/account")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/team/account -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:175: AssertionError
+______________ test_cross_day_and_multi_day_bookings_are_allowed ______________
+
+chen = <conftest.Actor object at 0x0000026AEBB2EDB0>
+day = <conftest.Slot object at 0x0000026AEBB2DBE0>
+
+    def test_cross_day_and_multi_day_bookings_are_allowed(chen, day):
+        spec_id = chen.instrument_id("SPEC-01")
+>       half, _ = chen.current_price(spec_id)
+
+verifier\tests\test_c2_package.py:24: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\conftest.py:234: in current_price
+    versions = self.prices(instrument_id)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBB2EDB0>, instrument_id = 2
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/2/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+_________________ test_required_rotor_set_must_match_exactly __________________
+
+admin = <conftest.Actor object at 0x0000026AEBB2D070>
+chen = <conftest.Actor object at 0x0000026AEBB5EBA0>
+wang = <conftest.Actor object at 0x0000026AEBB5C0E0>
+day = <conftest.Slot object at 0x0000026AEBB4B530>
+
+    def test_required_rotor_set_must_match_exactly(admin, chen, wang, day):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+        spec = admin.instrument_id("SPEC-01")
+        r1 = chen.rotor_ids(cent1)
+        r2 = chen.rotor_ids(cent2)
+>       assert r1 and r2, (
+            "instrument detail must expose required rotors (with ids) for the booking form: "
+            f"CENT-01={admin.instrument_detail(cent1)!r}"
+        )
+E       AssertionError: instrument detail must expose required rotors (with ids) for the booking form: CENT-01={'id': 3, 'code': 'CENT-01', 'name': '高速冷冻离心机', 'category': '样品制备', 'location': 'C栋302', 'description': '最高转速 16000 rpm，需配合角转子使用。', 'hourly_price_cents': 3000, 'available': None}
+E       assert ([])
+
+verifier\tests\test_c2_package.py:62: AssertionError
+___________ test_shared_required_rotor_conflicts_across_instruments ___________
+
+chen = <conftest.Actor object at 0x0000026AEBB5E8A0>
+wang = <conftest.Actor object at 0x0000026AEBD91520>
+day = <conftest.Slot object at 0x0000026AEBD93E30>
+
+    def test_shared_required_rotor_conflicts_across_instruments(chen, wang, day):
+        cent1 = chen.instrument_id("CENT-01")
+        cent2 = chen.instrument_id("CENT-02")
+>       rotor = chen.rotor_ids(cent1)[0]
+E       IndexError: list index out of range
+
+verifier\tests\test_c2_package.py:146: IndexError
+_______________ test_failed_package_is_atomic_no_hold_no_charge _______________
+
+admin = <conftest.Actor object at 0x0000026AEBB4BA10>
+chen = <conftest.Actor object at 0x0000026AEBCF2180>
+wang = <conftest.Actor object at 0x0000026AEBCF2660>
+prof_lin = <conftest.Actor object at 0x0000026AEBE96DB0>
+prof_zhao = <conftest.Actor object at 0x0000026AEBE94410>
+day = <conftest.Slot object at 0x0000026AEBE9C470>
+
+    def test_failed_package_is_atomic_no_hold_no_charge(admin, chen, wang, prof_lin, prof_zhao, day):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+>       rotor = chen.rotor_ids(cent1)[0]
+E       IndexError: list index out of range
+
+verifier\tests\test_c2_package.py:177: IndexError
+__________________ test_maintenance_on_rotor_and_instrument ___________________
+
+admin = <conftest.Actor object at 0x0000026AEBE9C6B0>
+chen = <conftest.Actor object at 0x0000026AEBE9EB70>
+prof_lin = <conftest.Actor object at 0x0000026AEBB5BC20>
+anon = <conftest.Actor object at 0x0000026AEBB58EC0>
+day = <conftest.Slot object at 0x0000026AEBB59760>
+
+    def test_maintenance_on_rotor_and_instrument(admin, chen, prof_lin, anon, day):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+        spec = admin.instrument_id("SPEC-01")
+>       rotor = chen.rotor_ids(cent1)[0]
+E       IndexError: list index out of range
+
+verifier\tests\test_c2_package.py:245: IndexError
+__________ test_availability_filter_checks_instrument_and_all_rotors __________
+
+admin = <conftest.Actor object at 0x0000026AEBB5BB30>
+chen = <conftest.Actor object at 0x0000026AEBB59DF0>
+anon = <conftest.Actor object at 0x0000026AEBBD8950>
+day = <conftest.Slot object at 0x0000026AEBBD8080>
+
+    def test_availability_filter_checks_instrument_and_all_rotors(admin, chen, anon, day):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+>       rotor = chen.rotor_ids(cent1)[0]
+E       IndexError: list index out of range
+
+verifier\tests\test_c2_package.py:316: IndexError
+________ test_waitlist_create_shape_validation_and_no_free_slot_needed ________
+
+admin = <conftest.Actor object at 0x0000026AEBBDB440>
+prof_lin = <conftest.Actor object at 0x0000026AEBBDA690>
+prof_qian = <conftest.Actor object at 0x0000026AEBB70DD0>
+chen = <conftest.Actor object at 0x0000026AEBB71AC0>
+wang = <conftest.Actor object at 0x0000026AEBB72ED0>
+lin_xue = <conftest.Actor object at 0x0000026AEBBB8290>
+anon = <conftest.Actor object at 0x0000026AEBBB95E0>
+day = <conftest.Slot object at 0x0000026AEBBB9A30>
+
+    def test_waitlist_create_shape_validation_and_no_free_slot_needed(
+        admin, prof_lin, prof_qian, chen, wang, lin_xue, anon, day
+    ):
+        spec = admin.instrument_id("SPEC-01")
+        cent1 = admin.instrument_id("CENT-01")
+        mic = admin.instrument_id("MIC-01")
+>       rotor = admin.rotor_ids(cent1)[0]
+E       IndexError: list index out of range
+
+verifier\tests\test_c3_waitlist.py:58: IndexError
+_________________ test_waitlist_list_is_own_only_and_ordered __________________
+
+wang = <conftest.Actor object at 0x0000026AEBBBBAA0>
+lin_xue = <conftest.Actor object at 0x0000026AEBBBA480>
+day = <conftest.Slot object at 0x0000026AEBBD8890>
+
+    def test_waitlist_list_is_own_only_and_ordered(wang, lin_xue, day):
+        spec = lin_xue.instrument_id("SPEC-01")
+        ids = []
+        for hour in (8, 9, 10):
+            r = lin_xue.add_waitlist(spec, day.at(hour, 0), day.at(hour, 30))
+>           assert r.status_code == 201, show(r)
+E           AssertionError: POST http://win-csk7pm8r800:63830/api/waitlist -> 404: {"detail":"Not Found"}
+E           assert 404 == 201
+E            +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\tests\test_c3_waitlist.py:180: AssertionError
+_____ test_cancel_booking_offers_first_created_overlapping_waiting_entry ______
+
+chen = <conftest.Actor object at 0x0000026AEBBD8DD0>
+wang = <conftest.Actor object at 0x0000026AEBB5B8C0>
+lin_xue = <conftest.Actor object at 0x0000026AEBB58B00>
+prof_zhao = <conftest.Actor object at 0x0000026AEBE9C530>
+day = <conftest.Slot object at 0x0000026AEBE9CDA0>
+
+    def test_cancel_booking_offers_first_created_overlapping_waiting_entry(chen, wang, lin_xue, prof_zhao, day):
+        spec = chen.instrument_id("SPEC-01")
+        cent1 = chen.instrument_id("CENT-01")
+>       rotor = chen.rotor_ids(cent1)[0]
+E       IndexError: list index out of range
+
+verifier\tests\test_c3_waitlist.py:202: IndexError
+__________ test_offer_accept_creates_booking_once_and_blocks_repeat ___________
+
+chen = <conftest.Actor object at 0x0000026AEBE46630>
+wang = <conftest.Actor object at 0x0000026AEBE9D970>
+lin_xue = <conftest.Actor object at 0x0000026AEBE96FC0>
+day = <conftest.Slot object at 0x0000026AEBE943E0>
+
+    def test_offer_accept_creates_booking_once_and_blocks_repeat(chen, wang, lin_xue, day):
+        spec = chen.instrument_id("SPEC-01")
+>       half, _ = chen.current_price(spec)
+
+verifier\tests\test_c3_waitlist.py:246: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\conftest.py:234: in current_price
+    versions = self.prices(instrument_id)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBE46630>, instrument_id = 2
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/2/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+____________ test_offer_reserves_rotor_and_accepts_on_team_account ____________
+
+admin = <conftest.Actor object at 0x0000026AEBE95CD0>
+prof_lin = <conftest.Actor object at 0x0000026AEBCF3050>
+chen = <conftest.Actor object at 0x0000026AEBB48500>
+wang = <conftest.Actor object at 0x0000026AEBB49490>
+prof_zhao = <conftest.Actor object at 0x0000026AEBD92030>
+day = <conftest.Slot object at 0x0000026AEBD91460>
+
+    def test_offer_reserves_rotor_and_accepts_on_team_account(
+        admin, prof_lin, chen, wang, prof_zhao, day
+    ):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+        spec = admin.instrument_id("SPEC-01")
+>       rotor = chen.rotor_ids(cent1)[0]
+E       IndexError: list index out of range
+
+verifier\tests\test_c3_waitlist.py:296: IndexError
+_______ test_offer_skips_revoked_authorization_and_insufficient_balance _______
+
+prof_lin = <conftest.Actor object at 0x0000026AEBD93E60>
+prof_qian = <conftest.Actor object at 0x0000026AEBD91C70>
+chen = <conftest.Actor object at 0x0000026AEBB5E420>
+wang = <conftest.Actor object at 0x0000026AEBB5C5C0>
+lin_xue = <conftest.Actor object at 0x0000026AEBB5E300>
+prof_zhao = <conftest.Actor object at 0x0000026AEBB2F6B0>
+day = <conftest.Slot object at 0x0000026AEBB2F620>
+
+    def test_offer_skips_revoked_authorization_and_insufficient_balance(
+        prof_lin, prof_qian, chen, wang, lin_xue, prof_zhao, day
+    ):
+        spec = chen.instrument_id("SPEC-01")
+>       half, _ = chen.current_price(spec)
+
+verifier\tests\test_c3_waitlist.py:349: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\conftest.py:234: in current_price
+    versions = self.prices(instrument_id)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBB5E420>, instrument_id = 2
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/2/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+___________ test_offer_skips_entries_whose_window_is_still_occupied ___________
+
+chen = <conftest.Actor object at 0x0000026AEBB800B0>
+wang = <conftest.Actor object at 0x0000026AEBB82BA0>
+lin_xue = <conftest.Actor object at 0x0000026AEBB83AA0>
+prof_zhao = <conftest.Actor object at 0x0000026AEBB779E0>
+day = <conftest.Slot object at 0x0000026AEBB75700>
+
+    def test_offer_skips_entries_whose_window_is_still_occupied(
+        chen, wang, lin_xue, prof_zhao, day
+    ):
+        spec = chen.instrument_id("SPEC-01")
+        b1 = chen.book(spec, day.at(10, 0), day.at(11, 0))
+        b2 = prof_zhao.book(spec, day.at(11, 0), day.at(12, 0))
+        assert b1.status_code == 201 and b2.status_code == 201
+    
+        # w_occ overlaps both bookings and was created before w_ok.
+        w_occ = wang.add_waitlist(spec, day.at(10, 30), day.at(11, 30))
+        w_ok = lin_xue.add_waitlist(spec, day.at(10, 15), day.at(10, 45))
+>       assert w_occ.status_code == 201 and w_ok.status_code == 201
+E       assert (404 == 201)
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\tests\test_c3_waitlist.py:396: AssertionError
+_______ test_cancel_or_delete_offered_releases_hold_and_dispatches_next _______
+
+chen = <conftest.Actor object at 0x0000026AEBB8A2A0>
+wang = <conftest.Actor object at 0x0000026AEBB8A150>
+lin_xue = <conftest.Actor object at 0x0000026AEBB8BB30>
+prof_zhao = <conftest.Actor object at 0x0000026AEBB85070>
+day = <conftest.Slot object at 0x0000026AEBB86BA0>
+
+    def test_cancel_or_delete_offered_releases_hold_and_dispatches_next(
+        chen, wang, lin_xue, prof_zhao, day
+    ):
+        spec = chen.instrument_id("SPEC-01")
+        start, end = day.at(10, 0), day.at(11, 0)
+        b = chen.book(spec, start, end)
+        assert b.status_code == 201, show(b)
+        w1 = wang.add_waitlist(spec, start, end)
+        w2 = lin_xue.add_waitlist(spec, start, end)
+>       assert w1.status_code == 201 and w2.status_code == 201
+E       assert (404 == 201)
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\tests\test_c3_waitlist.py:415: AssertionError
+______________ test_waitlist_cross_midnight_offer_accept_billing ______________
+
+chen = <conftest.Actor object at 0x0000026AEBB74C20>
+lin_xue = <conftest.Actor object at 0x0000026AEBB767E0>
+day = <conftest.Slot object at 0x0000026AEBB89430>
+
+    def test_waitlist_cross_midnight_offer_accept_billing(chen, lin_xue, day):
+        spec = chen.instrument_id("SPEC-01")
+>       half, _ = chen.current_price(spec)
+
+verifier\tests\test_c3_waitlist.py:443: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\conftest.py:234: in current_price
+    versions = self.prices(instrument_id)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBB74C20>, instrument_id = 2
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/2/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+______ test_team_leader_waitlist_offer_when_balance_covers_current_price ______
+
+admin = <conftest.Actor object at 0x0000026AEBB89310>
+prof_qian = <conftest.Actor object at 0x0000026AEBB2D670>
+chen = <conftest.Actor object at 0x0000026AEBB2CAD0>
+day = <conftest.Slot object at 0x0000026AEBB83E30>
+
+    def test_team_leader_waitlist_offer_when_balance_covers_current_price(
+        admin, prof_qian, chen, day
+    ):
+        bal = admin.instrument_id("BAL-01")
+>       current, _ = admin.current_price(bal)
+
+verifier\tests\test_c3_waitlist.py:467: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\conftest.py:234: in current_price
+    versions = self.prices(instrument_id)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBB89310>, instrument_id = 5
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/5/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+_________ test_waitlist_acceptance_uses_price_version_at_accept_time __________
+
+admin = <conftest.Actor object at 0x0000026AEBB82A50>
+chen = <conftest.Actor object at 0x0000026AEBD93E90>
+lin_xue = <conftest.Actor object at 0x0000026AEBD91520>
+day = <conftest.Slot object at 0x0000026AEBD93F80>
+
+    def test_waitlist_acceptance_uses_price_version_at_accept_time(admin, chen, lin_xue, day):
+        bal = admin.instrument_id("BAL-01")
+>       p0, _ = admin.current_price(bal)
+
+verifier\tests\test_c3_waitlist.py:491: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\conftest.py:234: in current_price
+    versions = self.prices(instrument_id)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBB82A50>, instrument_id = 5
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/5/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+_____________ test_accept_insufficient_funds_keeps_entry_offered ______________
+
+admin = <conftest.Actor object at 0x0000026AEBD91670>
+prof_zhao = <conftest.Actor object at 0x0000026AEBD93320>
+chen = <conftest.Actor object at 0x0000026AEBB5FC20>
+long_day = <conftest.Slot object at 0x0000026AEBB48680>
+day = <conftest.Slot object at 0x0000026AEBB4A5D0>
+
+    def test_accept_insufficient_funds_keeps_entry_offered(admin, prof_zhao, chen, long_day, day):
+        """Drain team 2 so the accept (not the dispatch) fails with 402.
+    
+        Dispatch eligibility checks the balance at offer time (>= cost); a later
+        spend makes acceptance underfunded. The entry must stay offered.
+        """
+        mic = admin.instrument_id("MIC-01")
+        spec = admin.instrument_id("SPEC-01")
+        w_start, w_end = day.at(10, 0), day.at(10, 30)
+>       cost = admin.quote(mic, w_start, w_end).json()["total_cents"]
+E       KeyError: 'total_cents'
+
+verifier\tests\test_c3_waitlist.py:528: KeyError
+_______________ test_offer_expiry_direct_accept_get_and_delete ________________
+
+admin = <conftest.Actor object at 0x0000026AEBB4A090>
+chen = <conftest.Actor object at 0x0000026AEBB491C0>
+wang = <conftest.Actor object at 0x0000026AEBCF3140>
+lin_xue = <conftest.Actor object at 0x0000026AEBE47BC0>
+day = <conftest.Slot object at 0x0000026AEBE967B0>
+
+    def test_offer_expiry_direct_accept_get_and_delete(admin, chen, wang, lin_xue, day):
+        """One wait covers three lazy-expiry entry points (slow; needs short TTL)."""
+        spec = admin.instrument_id("SPEC-01")
+        windows = {
+            "A": (day.at(9, 0), day.at(10, 0)),
+            "B": (day.at(11, 0), day.at(12, 0)),
+            "C": (day.at(13, 0), day.at(14, 0)),
+        }
+        first_ids: dict[str, int] = {}
+        next_ids: dict[str, int] = {}
+        booking_ids: dict[str, int] = {}
+        for name, (s, e) in windows.items():
+            b = chen.book(spec, s, e)
+            assert b.status_code == 201, show(b)
+            booking_ids[name] = b.json()["id"]
+            w1 = wang.add_waitlist(spec, s, e)
+            w2 = lin_xue.add_waitlist(spec, s, e)
+>           assert w1.status_code == 201 and w2.status_code == 201
+E           assert (404 == 201)
+E            +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\tests\test_c3_waitlist.py:595: AssertionError
+____________ test_price_versions_seed_migration_and_public_history ____________
+
+anon = <conftest.Actor object at 0x0000026AEBE9C2C0>
+
+    def test_price_versions_seed_migration_and_public_history(anon):
+        seed = {
+            "MIC-01": 4000,
+            "SPEC-01": 2400,
+            "CENT-01": 3000,
+            "CENT-02": 2000,
+            "BAL-01": 600,
+        }
+        for code, hourly in seed.items():
+            instrument_id = anon.instrument_id(code)
+>           versions = anon.prices(instrument_id)
+
+verifier\tests\test_c4_pricing.py:40: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBE9C2C0>, instrument_id = 1
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/1/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+________ test_admin_price_change_permissions_validation_and_versioning ________
+
+admin = <conftest.Actor object at 0x0000026AEBE9C860>
+prof_lin = <conftest.Actor object at 0x0000026AEBB58A10>
+anon = <conftest.Actor object at 0x0000026AEBB5AC30>
+
+    def test_admin_price_change_permissions_validation_and_versioning(admin, prof_lin, anon):
+        bal = admin.instrument_id("BAL-01")
+        spec = admin.instrument_id("SPEC-01")
+>       before = admin.prices(bal)
+
+verifier\tests\test_c4_pricing.py:62: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBE9C860>, instrument_id = 5
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/5/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+_____________ test_quote_public_billing_edges_and_no_side_checks ______________
+
+admin = <conftest.Actor object at 0x0000026AEBB735C0>
+chen = <conftest.Actor object at 0x0000026AEBB72000>
+anon = <conftest.Actor object at 0x0000026AEBB70B00>
+day = <conftest.Slot object at 0x0000026AEBB708C0>
+
+    def test_quote_public_billing_edges_and_no_side_checks(admin, chen, anon, day):
+        spec = admin.instrument_id("SPEC-01")
+>       half = _latest(admin, spec)["half_hour_price_cents"]
+
+verifier\tests\test_c4_pricing.py:103: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\tests\test_c4_pricing.py:25: in _latest
+    versions = sorted(actor.prices(instrument_id), key=lambda v: v["version_no"])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBB735C0>, instrument_id = 2
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/2/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+______________ test_booking_bill_fields_personal_team_and_rotor _______________
+
+admin = <conftest.Actor object at 0x0000026AEBB5BF20>
+prof_lin = <conftest.Actor object at 0x0000026AEBEA6570>
+chen = <conftest.Actor object at 0x0000026AEBEA7620>
+lin_xue = <conftest.Actor object at 0x0000026AEBEA5B80>
+day = <conftest.Slot object at 0x0000026AEBE948C0>
+
+    def test_booking_bill_fields_personal_team_and_rotor(admin, prof_lin, chen, lin_xue, day):
+        spec = admin.instrument_id("SPEC-01")
+        cent1 = admin.instrument_id("CENT-01")
+>       rotor = chen.rotor_ids(cent1)[0]
+E       IndexError: list index out of range
+
+verifier\tests\test_c4_pricing.py:164: IndexError
+_____ test_price_version_frozen_at_creation_and_refund_at_original_price ______
+
+admin = <conftest.Actor object at 0x0000026AEBE95880>
+lin_xue = <conftest.Actor object at 0x0000026AEBE951F0>
+day = <conftest.Slot object at 0x0000026AEBE9E7B0>
+
+    def test_price_version_frozen_at_creation_and_refund_at_original_price(admin, lin_xue, day):
+        bal = admin.instrument_id("BAL-01")
+>       p0 = _latest(admin, bal)["half_hour_price_cents"]
+
+verifier\tests\test_c4_pricing.py:222: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\tests\test_c4_pricing.py:25: in _latest
+    versions = sorted(actor.prices(instrument_id), key=lambda v: v["version_no"])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBE95880>, instrument_id = 5
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/5/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+_____________ test_team_refund_is_original_price_to_team_account ______________
+
+admin = <conftest.Actor object at 0x0000026AEBE9C110>
+prof_lin = <conftest.Actor object at 0x0000026AEBCF2F90>
+day = <conftest.Slot object at 0x0000026AEBCF04A0>
+
+    def test_team_refund_is_original_price_to_team_account(admin, prof_lin, day):
+        bal = admin.instrument_id("BAL-01")
+>       p = _latest(admin, bal)["half_hour_price_cents"]
+
+verifier\tests\test_c4_pricing.py:301: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\tests\test_c4_pricing.py:25: in _latest
+    versions = sorted(actor.prices(instrument_id), key=lambda v: v["version_no"])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBE9C110>, instrument_id = 5
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/5/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+___________________ test_cancel_refunds_only_its_own_order ____________________
+
+admin = <conftest.Actor object at 0x0000026AEBCF2540>
+prof_zhao = <conftest.Actor object at 0x0000026AEBD92780>
+wang = <conftest.Actor object at 0x0000026AEBD90AD0>
+day = <conftest.Slot object at 0x0000026AEBD90B30>
+
+    def test_cancel_refunds_only_its_own_order(admin, prof_zhao, wang, day):
+        spec = admin.instrument_id("SPEC-01")
+>       half = _latest(admin, spec)["half_hour_price_cents"]
+
+verifier\tests\test_c4_pricing.py:324: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\tests\test_c4_pricing.py:25: in _latest
+    versions = sorted(actor.prices(instrument_id), key=lambda v: v["version_no"])
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBCF2540>, instrument_id = 2
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/2/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+__________ test_instrument_price_filter_uses_current_half_hour_price __________
+
+admin = <conftest.Actor object at 0x0000026AEBB82C30>
+anon = <conftest.Actor object at 0x0000026AEBB80740>
+day = <conftest.Slot object at 0x0000026AEBB81070>
+
+    def test_instrument_price_filter_uses_current_half_hour_price(admin, anon, day):
+        bal = admin.instrument_id("BAL-01")
+    
+        def expected_hourly() -> dict[str, int]:
+            out = {}
+            for code in ("MIC-01", "SPEC-01", "CENT-01", "CENT-02", "BAL-01"):
+                instrument_id = anon.instrument_id(code)
+                latest = _latest(anon, instrument_id)
+                out[code] = latest["half_hour_price_cents"] * 2
+            return out
+    
+        def query_band(low: int, high: int) -> list[str]:
+            resp = anon.get(
+                "/api/instruments",
+                params={"min_price_cents": low, "max_price_cents": high},
+            )
+            assert resp.status_code == 200, show(resp)
+            items = resp.json()
+            ids = [i["id"] for i in items]
+            assert ids == sorted(ids)
+            return [i["code"] for i in items]
+    
+        # Move BAL to a distinctive hourly price (7998 cents).
+        r = _set_price(admin, bal, 3999)
+>       assert r.status_code == 201, show(r)
+E       AssertionError: POST http://win-csk7pm8r800:63830/api/admin/instruments/5/price -> 404: {"detail":"Not Found"}
+E       assert 404 == 201
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\tests\test_c4_pricing.py:375: AssertionError
+_______________ test_concurrency_32_same_instrument_one_winner ________________
+
+admin = <conftest.Actor object at 0x0000026AEBB83F20>
+chen = <conftest.Actor object at 0x0000026AEBB32330>
+wang = <conftest.Actor object at 0x0000026AEBB32A20>
+day = <conftest.Slot object at 0x0000026AEBB31E20>
+
+    def test_concurrency_32_same_instrument_one_winner(admin, chen, wang, day):
+        spec = admin.instrument_id("SPEC-01")
+>       half, _ = chen.current_price(spec)
+
+verifier\tests\test_concurrency.py:36: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+verifier\conftest.py:234: in current_price
+    versions = self.prices(instrument_id)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <conftest.Actor object at 0x0000026AEBB32330>, instrument_id = 2
+
+    def prices(self, instrument_id: int) -> list[dict]:
+        resp = self.get(f"/api/instruments/{instrument_id}/prices")
+>       assert resp.status_code == 200, show(resp)
+E       AssertionError: GET http://win-csk7pm8r800:63830/api/instruments/2/prices -> 404: {"detail":"Not Found"}
+E       assert 404 == 200
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\conftest.py:227: AssertionError
+_________________ test_concurrency_32_shared_rotor_one_winner _________________
+
+admin = <conftest.Actor object at 0x0000026AEBB816D0>
+chen = <conftest.Actor object at 0x0000026AEBB80D40>
+day = <conftest.Slot object at 0x0000026AEBD91820>
+
+    def test_concurrency_32_shared_rotor_one_winner(admin, chen, day):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+>       rotor = chen.rotor_ids(cent1)[0]
+E       IndexError: list index out of range
+
+verifier\tests\test_concurrency.py:81: IndexError
+_______________ test_concurrency_32_waitlist_accept_one_winner ________________
+
+admin = <conftest.Actor object at 0x0000026AEBCF0230>
+chen = <conftest.Actor object at 0x0000026AEBCF3980>
+lin_xue = <conftest.Actor object at 0x0000026AEBCF29C0>
+day = <conftest.Slot object at 0x0000026AEBE9FBF0>
+
+    def test_concurrency_32_waitlist_accept_one_winner(admin, chen, lin_xue, day):
+        spec = admin.instrument_id("SPEC-01")
+        start, end = day.at(10, 0), day.at(11, 0)
+        booking = chen.book(spec, start, end)
+        assert booking.status_code == 201
+        entry_resp = lin_xue.add_waitlist(spec, start, end)
+>       assert entry_resp.status_code == 201
+E       assert 404 == 201
+E        +  where 404 = <Response [404 Not Found]>.status_code
+
+verifier\tests\test_concurrency.py:126: AssertionError
+=========================== short test summary info ===========================
+FAILED verifier\tests\test_c1_team.py::test_team_account_visibility_and_no_team
+FAILED verifier\tests\test_c1_team.py::test_authorization_crud_visibility_and_revocation
+FAILED verifier\tests\test_c1_team.py::test_authorization_is_judged_at_booking_start_not_creation
+FAILED verifier\tests\test_c1_team.py::test_authorization_expired_at_creation_but_valid_at_past_start
+FAILED verifier\tests\test_c1_team.py::test_revoked_authorization_denies_team_booking
+FAILED verifier\tests\test_c1_team.py::test_team_booking_validation_and_identity_spoofing
+FAILED verifier\tests\test_c1_team.py::test_team_insufficient_funds_returns_402_without_booking_or_hold
+FAILED verifier\tests\test_c1_team.py::test_topup_leader_only_validation_and_balance
+FAILED verifier\tests\test_c2_package.py::test_cross_day_and_multi_day_bookings_are_allowed
+FAILED verifier\tests\test_c2_package.py::test_required_rotor_set_must_match_exactly
+FAILED verifier\tests\test_c2_package.py::test_shared_required_rotor_conflicts_across_instruments
+FAILED verifier\tests\test_c2_package.py::test_failed_package_is_atomic_no_hold_no_charge
+FAILED verifier\tests\test_c2_package.py::test_maintenance_on_rotor_and_instrument
+FAILED verifier\tests\test_c2_package.py::test_availability_filter_checks_instrument_and_all_rotors
+FAILED verifier\tests\test_c3_waitlist.py::test_waitlist_create_shape_validation_and_no_free_slot_needed
+FAILED verifier\tests\test_c3_waitlist.py::test_waitlist_list_is_own_only_and_ordered
+FAILED verifier\tests\test_c3_waitlist.py::test_cancel_booking_offers_first_created_overlapping_waiting_entry
+FAILED verifier\tests\test_c3_waitlist.py::test_offer_accept_creates_booking_once_and_blocks_repeat
+FAILED verifier\tests\test_c3_waitlist.py::test_offer_reserves_rotor_and_accepts_on_team_account
+FAILED verifier\tests\test_c3_waitlist.py::test_offer_skips_revoked_authorization_and_insufficient_balance
+FAILED verifier\tests\test_c3_waitlist.py::test_offer_skips_entries_whose_window_is_still_occupied
+FAILED verifier\tests\test_c3_waitlist.py::test_cancel_or_delete_offered_releases_hold_and_dispatches_next
+FAILED verifier\tests\test_c3_waitlist.py::test_waitlist_cross_midnight_offer_accept_billing
+FAILED verifier\tests\test_c3_waitlist.py::test_team_leader_waitlist_offer_when_balance_covers_current_price
+FAILED verifier\tests\test_c3_waitlist.py::test_waitlist_acceptance_uses_price_version_at_accept_time
+FAILED verifier\tests\test_c3_waitlist.py::test_accept_insufficient_funds_keeps_entry_offered
+FAILED verifier\tests\test_c3_waitlist.py::test_offer_expiry_direct_accept_get_and_delete
+FAILED verifier\tests\test_c4_pricing.py::test_price_versions_seed_migration_and_public_history
+FAILED verifier\tests\test_c4_pricing.py::test_admin_price_change_permissions_validation_and_versioning
+FAILED verifier\tests\test_c4_pricing.py::test_quote_public_billing_edges_and_no_side_checks
+FAILED verifier\tests\test_c4_pricing.py::test_booking_bill_fields_personal_team_and_rotor
+FAILED verifier\tests\test_c4_pricing.py::test_price_version_frozen_at_creation_and_refund_at_original_price
+FAILED verifier\tests\test_c4_pricing.py::test_team_refund_is_original_price_to_team_account
+FAILED verifier\tests\test_c4_pricing.py::test_cancel_refunds_only_its_own_order
+FAILED verifier\tests\test_c4_pricing.py::test_instrument_price_filter_uses_current_half_hour_price
+FAILED verifier\tests\test_concurrency.py::test_concurrency_32_same_instrument_one_winner
+FAILED verifier\tests\test_concurrency.py::test_concurrency_32_shared_rotor_one_winner
+FAILED verifier\tests\test_concurrency.py::test_concurrency_32_waitlist_accept_one_winner
+38 failed, 8 passed in 22.82s
+[run_variant] variant=starter exit=1

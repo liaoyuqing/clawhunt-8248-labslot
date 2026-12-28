@@ -1,0 +1,20 @@
+== patch apply (reference) ==
+git apply exit code: 0
+== legacy tests on reference (fresh DB) ==
+...........                                                              [100%]
+============================== warnings summary ===============================
+..\..\..\..\work\8248\.venv\Lib\site-packages\starlette\testclient.py:40
+  <work>\.venv\Lib\site-packages\starlette\testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+11 passed, 1 warning in 5.14s
+== legacy DB upgrade ==
+starter bootstrap exit: 0
+legacy rows inserted: 1 active booking (4000), 1 cancelled booking (2400), 1 maintenance
+reference bootstrap (migration) exit: 0
+occupancy by kind: [{'kind': 'booking', 'n': 1}, {'kind': 'maintenance', 'n': 1}]
+legacy bookings after migration: [{'id': 1, 'status': 'active', 'total_cents': 4000, 'refunded_cents': 0, 'price_version_id': None, 'bill_segments': []}, {'id': 2, 'status': 'cancelled', 'total_cents': 2400, 'refunded_cents': 2400, 'price_version_id': None, 'bill_segments': []}]
+price_versions count: {'n': 5}
+instrument_rotors count: {'n': 2}
+team_accounts: [{'team_id': 1, 'balance_cents': 500000}, {'team_id': 2, 'balance_cents': 500000}, {'team_id': 3, 'balance_cents': 100}]

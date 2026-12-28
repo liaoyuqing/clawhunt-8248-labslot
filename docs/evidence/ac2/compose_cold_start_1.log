@@ -1,0 +1,6 @@
+== compose cold start 1 (fresh volume) ==
+date(UTC): 2026-12-28T17:34:37Z
+api running healthy
+db running healthy
+health: {"status":"ok","database":"ok"} HTTP=200
+login_http=200
