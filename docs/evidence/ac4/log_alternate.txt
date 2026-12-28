@@ -1,0 +1,10 @@
+..............................................sssss                      [100%]
+- generated xml file: <work>\repo\docs\evidence\ac4\junit_alternate.xml -
+=========================== short test summary info ===========================
+SKIPPED [1] verifier\tests\test_ui.py:193: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:320: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:429: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:561: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:615: browser checks run only when LABSLOT_UI=1
+46 passed, 5 skipped in 88.73s (0:01:28)
+[run_variant] variant=alternate exit=0

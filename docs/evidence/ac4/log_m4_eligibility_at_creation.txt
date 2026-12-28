@@ -1,0 +1,127 @@
+..FF...............FF.........................sssss                      [100%]
+================================== FAILURES ===================================
+_________ test_authorization_is_judged_at_booking_start_not_creation __________
+
+prof_lin = <conftest.Actor object at 0x0000014505698DD0>
+chen = <conftest.Actor object at 0x000001450562B770>
+wang = <conftest.Actor object at 0x0000014505941340>
+day = <conftest.Slot object at 0x000001450594DC10>
+
+    def test_authorization_is_judged_at_booking_start_not_creation(prof_lin, chen, wang, day):
+        bal_id = chen.instrument_id("BAL-01")
+        half_price, _ = chen.current_price(bal_id)
+        team1 = chen.team_id()
+        team_before = chen.team_balance()
+        personal_before = chen.personal_balance()
+    
+        auth_from, auth_until = day.at(10, 0), day.at(12, 0)
+        created = prof_lin.authorize(chen.id, auth_from, auth_until)
+        assert created.status_code == 201, show(created)
+    
+        # Start before authorized_from -> not authorised at the start.
+        r = chen.book(bal_id, day.at(9, 0), day.at(9, 30), account="team")
+        expect_error(r, 403, "not_authorized")
+        assert chen.team_balance() == team_before
+    
+        # Start exactly at authorized_from (inclusive) -> team booking succeeds.
+        r = chen.book(bal_id, day.at(10, 0), day.at(10, 30), account="team")
+>       assert r.status_code == 201, show(r)
+E       AssertionError: POST http://win-csk7pm8r800:53863/api/bookings -> 403: {"detail":{"code":"not_authorized","message":"在预约开始时刻没有有效的课题组授权"}}
+E       assert 403 == 201
+E        +  where 403 = <Response [403 Forbidden]>.status_code
+
+verifier\tests\test_c1_team.py:110: AssertionError
+_______ test_authorization_expired_at_creation_but_valid_at_past_start ________
+
+prof_lin = <conftest.Actor object at 0x000001450594CA70>
+chen = <conftest.Actor object at 0x000001450594F230>
+
+    def test_authorization_expired_at_creation_but_valid_at_past_start(prof_lin, chen):
+        bal_id = chen.instrument_id("BAL-01")
+        team1 = chen.team_id()
+        # The authorisation window lies in 2015: at "now" it is long expired, but at
+        # the booking start it was valid. C1 says only the booking start matters.
+        frm = datetime(2015, 6, 15, 10, 0, tzinfo=UTC)
+        until = datetime(2015, 6, 15, 12, 0, tzinfo=UTC)
+        created = prof_lin.authorize(chen.id, frm, until)
+        assert created.status_code == 201, show(created)
+        before = chen.team_balance()
+        r = chen.book(bal_id, frm + timedelta(minutes=30), frm + timedelta(hours=1), account="team")
+>       assert r.status_code == 201, show(r)
+E       AssertionError: POST http://win-csk7pm8r800:53863/api/bookings -> 403: {"detail":{"code":"not_authorized","message":"在预约开始时刻没有有效的课题组授权"}}
+E       assert 403 == 201
+E        +  where 403 = <Response [403 Forbidden]>.status_code
+
+verifier\tests\test_c1_team.py:159: AssertionError
+____________ test_offer_reserves_rotor_and_accepts_on_team_account ____________
+
+admin = <conftest.Actor object at 0x000001450562B350>
+prof_lin = <conftest.Actor object at 0x000001450594E690>
+chen = <conftest.Actor object at 0x0000014505630410>
+wang = <conftest.Actor object at 0x0000014505631C10>
+prof_zhao = <conftest.Actor object at 0x000001450588EFC0>
+day = <conftest.Slot object at 0x00000145058243E0>
+
+    def test_offer_reserves_rotor_and_accepts_on_team_account(
+        admin, prof_lin, chen, wang, prof_zhao, day
+    ):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+        spec = admin.instrument_id("SPEC-01")
+        rotor = chen.rotor_ids(cent1)[0]
+        half, _ = chen.current_price(cent1)
+        start, end = day.at(16, 0), day.at(17, 0)
+        team1 = prof_lin.team_id()
+    
+        r = chen.book(cent1, start, end, rotor_ids=[rotor])
+        assert r.status_code == 201, show(r)
+        auth = prof_lin.authorize(wang.id, day.at(15, 0), day.at(17, 30))
+        assert auth.status_code == 201, show(auth)
+        w = wang.add_waitlist(cent1, start, end, account="team", rotor_ids=[rotor])
+>       assert w.status_code == 201, show(w)
+E       AssertionError: POST http://win-csk7pm8r800:53863/api/waitlist -> 403: {"detail":{"code":"not_authorized","message":"在预约开始时刻没有有效的课题组授权"}}
+E       assert 403 == 201
+E        +  where 403 = <Response [403 Forbidden]>.status_code
+
+verifier\tests\test_c3_waitlist.py:306: AssertionError
+_______ test_offer_skips_revoked_authorization_and_insufficient_balance _______
+
+prof_lin = <conftest.Actor object at 0x00000145058156D0>
+prof_qian = <conftest.Actor object at 0x0000014505827500>
+chen = <conftest.Actor object at 0x0000014505825250>
+wang = <conftest.Actor object at 0x0000014505801070>
+lin_xue = <conftest.Actor object at 0x0000014505801850>
+prof_zhao = <conftest.Actor object at 0x000001450562B710>
+day = <conftest.Slot object at 0x000001450581EAB0>
+
+    def test_offer_skips_revoked_authorization_and_insufficient_balance(
+        prof_lin, prof_qian, chen, wang, lin_xue, prof_zhao, day
+    ):
+        spec = chen.instrument_id("SPEC-01")
+        half, _ = chen.current_price(spec)
+        r = chen.book(spec, day.at(10, 0), day.at(11, 0))
+        assert r.status_code == 201, show(r)
+        booking_id = r.json()["id"]
+    
+        auth = prof_lin.authorize(wang.id, day.at(9, 0), day.at(12, 0))
+        assert auth.status_code == 201, show(auth)
+        wang_w = wang.add_waitlist(spec, day.at(10, 15), day.at(10, 45), account="team")
+>       assert wang_w.status_code == 201, show(wang_w)
+E       AssertionError: POST http://win-csk7pm8r800:53863/api/waitlist -> 403: {"detail":{"code":"not_authorized","message":"在预约开始时刻没有有效的课题组授权"}}
+E       assert 403 == 201
+E        +  where 403 = <Response [403 Forbidden]>.status_code
+
+verifier\tests\test_c3_waitlist.py:357: AssertionError
+- generated xml file: <work>\repo\docs\evidence\ac4\junit_m4_eligibility_at_creation.xml -
+=========================== short test summary info ===========================
+SKIPPED [1] verifier\tests\test_ui.py:193: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:320: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:429: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:561: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:615: browser checks run only when LABSLOT_UI=1
+FAILED verifier\tests\test_c1_team.py::test_authorization_is_judged_at_booking_start_not_creation
+FAILED verifier\tests\test_c1_team.py::test_authorization_expired_at_creation_but_valid_at_past_start
+FAILED verifier\tests\test_c3_waitlist.py::test_offer_reserves_rotor_and_accepts_on_team_account
+FAILED verifier\tests\test_c3_waitlist.py::test_offer_skips_revoked_authorization_and_insufficient_balance
+4 failed, 42 passed, 5 skipped in 60.10s (0:01:00)
+[run_variant] variant=m4_eligibility_at_creation exit=1

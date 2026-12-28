@@ -1,0 +1,161 @@
+...........FFF.......................F........sssss                      [100%]
+================================== FAILURES ===================================
+___________ test_shared_required_rotor_conflicts_across_instruments ___________
+
+chen = <conftest.Actor object at 0x000001E403670BC0>
+wang = <conftest.Actor object at 0x000001E4036717F0>
+day = <conftest.Slot object at 0x000001E403673DD0>
+
+    def test_shared_required_rotor_conflicts_across_instruments(chen, wang, day):
+        cent1 = chen.instrument_id("CENT-01")
+        cent2 = chen.instrument_id("CENT-02")
+        rotor = chen.rotor_ids(cent1)[0]
+        assert rotor == wang.rotor_ids(cent2)[0]
+    
+        # A rotor hold on CENT-01 blocks CENT-02 for the same rotor time window.
+        assert chen.book(cent1, day.at(13, 0), day.at(14, 0), rotor_ids=[rotor]).status_code == 201
+        before = wang.personal_balance()
+        existing = {b["id"] for b in wang.bookings()}
+        expect_error(
+            wang.book(cent2, day.at(13, 30), day.at(14, 30), rotor_ids=[rotor]),
+            409,
+            "resource_conflict",
+        )
+>       assert wang.personal_balance() == before
+E       assert 1998000 == 2000000
+E        +  where 1998000 = personal_balance()
+E        +    where personal_balance = <conftest.Actor object at 0x000001E4036717F0>.personal_balance
+
+verifier\tests\test_c2_package.py:158: AssertionError
+_______________ test_failed_package_is_atomic_no_hold_no_charge _______________
+
+admin = <conftest.Actor object at 0x000001E4037B69C0>
+chen = <conftest.Actor object at 0x000001E4035944A0>
+wang = <conftest.Actor object at 0x000001E40388FEC0>
+prof_lin = <conftest.Actor object at 0x000001E40388C7A0>
+prof_zhao = <conftest.Actor object at 0x000001E403869400>
+day = <conftest.Slot object at 0x000001E4037B7380>
+
+    def test_failed_package_is_atomic_no_hold_no_charge(admin, chen, wang, prof_lin, prof_zhao, day):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+        rotor = chen.rotor_ids(cent1)[0]
+    
+        def maint(**payload):
+            return admin.post("/api/admin/maintenance", json=payload)
+    
+        # --- Scenario A: instrument free, rotor busy --------------------------------
+        a_start, a_end = day.at(10, 0), day.at(11, 0)
+        assert chen.book(cent1, a_start, a_end, rotor_ids=[rotor]).status_code == 201
+        wang_before = wang.personal_balance()
+        wang_ids = {b["id"] for b in wang.bookings()}
+        expect_error(wang.book(cent2, a_start, a_end, rotor_ids=[rotor]), 409, "resource_conflict")
+>       assert wang.personal_balance() == wang_before
+E       assert 1996000 == 1998000
+E        +  where 1996000 = personal_balance()
+E        +    where personal_balance = <conftest.Actor object at 0x000001E40388FEC0>.personal_balance
+
+verifier\tests\test_c2_package.py:188: AssertionError
+__________________ test_maintenance_on_rotor_and_instrument ___________________
+
+admin = <conftest.Actor object at 0x000001E4039539B0>
+chen = <conftest.Actor object at 0x000001E403950FB0>
+prof_lin = <conftest.Actor object at 0x000001E402AB23C0>
+anon = <conftest.Actor object at 0x000001E40394D160>
+day = <conftest.Slot object at 0x000001E40394FA70>
+
+    def test_maintenance_on_rotor_and_instrument(admin, chen, prof_lin, anon, day):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+        spec = admin.instrument_id("SPEC-01")
+        rotor = chen.rotor_ids(cent1)[0]
+    
+        def maint(actor, **payload):
+            return actor.post("/api/admin/maintenance", json=payload)
+    
+        w_start, w_end = day.at(10, 0), day.at(11, 0)
+        first = maint(admin, rotor_id=rotor, start_at=iso(w_start), end_at=iso(w_end), reason="转子保养")
+        assert first.status_code in (200, 201), show(first)
+    
+        # Rotor maintenance blocks both instruments sharing the rotor, not unrelated instruments.
+        expect_error(chen.book(cent1, w_start, w_end, rotor_ids=[rotor]), 409, "resource_conflict")
+        expect_error(chen.book(cent2, w_start, w_end, rotor_ids=[rotor]), 409, "resource_conflict")
+        spec_ok = chen.book(spec, w_start, w_end)
+        assert spec_ok.status_code == 201, show(spec_ok)
+        # Adjacent booking after the maintenance end is allowed.
+        after = chen.book(cent1, day.at(11, 0), day.at(12, 0), rotor_ids=[rotor])
+        assert after.status_code == 201, show(after)
+        # Overlapping maintenance on the same rotor is rejected; on a separate resource is fine.
+        expect_error(
+            maint(admin, rotor_id=rotor, start_at=iso(day.at(10, 30)), end_at=iso(day.at(11, 30))),
+            409,
+            "resource_conflict",
+        )
+        other_resource = maint(admin, instrument_id=cent1, start_at=iso(w_start), end_at=iso(w_end))
+>       assert other_resource.status_code in (200, 201), show(other_resource)
+E       AssertionError: POST http://win-csk7pm8r800:53366/api/admin/maintenance -> 409: {"detail":{"code":"resource_conflict","message":"该时段与已有预约、保养或候补保留冲突"}}
+E       assert 409 in (200, 201)
+E        +  where 409 = <Response [409 Conflict]>.status_code
+
+verifier\tests\test_c2_package.py:269: AssertionError
+_________________ test_concurrency_32_shared_rotor_one_winner _________________
+
+admin = <conftest.Actor object at 0x000001E403671E80>
+chen = <conftest.Actor object at 0x000001E403659CD0>
+day = <conftest.Slot object at 0x000001E403656C90>
+
+    def test_concurrency_32_shared_rotor_one_winner(admin, chen, day):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+        rotor = chen.rotor_ids(cent1)[0]
+        assert rotor in chen.rotor_ids(cent2)
+        start, end = day.at(16, 0), day.at(16, 30)
+        before = chen.personal_balance()
+        clones = [chen.clone() for _ in range(32)]
+        # Warm the server connection pool before the burst so all requests are
+        # truly in flight together; otherwise pool growth alone can hide a race.
+        warm = _parallel(clones, lambda index: clones[index].get("/api/me").status_code)
+        assert warm == [200] * 32
+    
+        def attempt(index: int):
+            instrument = cent1 if index % 2 == 0 else cent2
+            resp = clones[index].book(instrument, start, end, rotor_ids=[rotor])
+            try:
+                body = resp.json()
+            except Exception:
+                body = None
+            return resp.status_code, body, instrument
+    
+        results = _parallel(clones, attempt)
+        codes = [status for status, _, _ in results]
+        assert not [c for c in codes if c >= 500], f"5xx under concurrency: {codes}"
+        winners = [(body, instrument) for status, body, instrument in results if status == 201]
+        conflicts = [body for status, body, _ in results if status == 409]
+        assert len(winners) == 1, f"exactly one shared-rotor booking must win, got {codes}"
+        assert len(conflicts) == 31, f"all other attempts must be 409, got {codes}"
+        for body in conflicts:
+            assert isinstance(body, dict) and body["detail"]["code"] == "resource_conflict", body
+    
+        winner, instrument = winners[0]
+>       assert chen.personal_balance() == before - winner["charged_cents"], (
+            "only the winning booking may be charged"
+        )
+E       AssertionError: only the winning booking may be charged
+E       assert 1992500 == (1995000 - 1500)
+E        +  where 1992500 = personal_balance()
+E        +    where personal_balance = <conftest.Actor object at 0x000001E403659CD0>.personal_balance
+
+verifier\tests\test_concurrency.py:111: AssertionError
+- generated xml file: <work>\repo\docs\evidence\ac4\junit_m3_partial_set_commit.xml -
+=========================== short test summary info ===========================
+SKIPPED [1] verifier\tests\test_ui.py:193: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:320: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:429: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:561: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:615: browser checks run only when LABSLOT_UI=1
+FAILED verifier\tests\test_c2_package.py::test_shared_required_rotor_conflicts_across_instruments
+FAILED verifier\tests\test_c2_package.py::test_failed_package_is_atomic_no_hold_no_charge
+FAILED verifier\tests\test_c2_package.py::test_maintenance_on_rotor_and_instrument
+FAILED verifier\tests\test_concurrency.py::test_concurrency_32_shared_rotor_one_winner
+4 failed, 42 passed, 5 skipped in 63.39s (0:01:03)
+[run_variant] variant=m3_partial_set_commit exit=1

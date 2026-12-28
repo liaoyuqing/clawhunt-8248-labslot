@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="4" skipped="5" tests="51" time="63.202" timestamp="2026-12-29T01:08:10.665153+08:00" hostname="WIN-CSK7PM8R800"><testcase classname="tests.test_c1_team" name="test_team_account_visibility_and_no_team" time="1.186" /><testcase classname="tests.test_c1_team" name="test_authorization_crud_visibility_and_revocation" time="1.122" /><testcase classname="tests.test_c1_team" name="test_authorization_is_judged_at_booking_start_not_creation" time="1.411" /><testcase classname="tests.test_c1_team" name="test_authorization_expired_at_creation_but_valid_at_past_start" time="0.626" /><testcase classname="tests.test_c1_team" name="test_revoked_authorization_denies_team_booking" time="0.492" /><testcase classname="tests.test_c1_team" name="test_team_booking_validation_and_identity_spoofing" time="1.477" /><testcase classname="tests.test_c1_team" name="test_team_insufficient_funds_returns_402_without_booking_or_hold" time="0.845" /><testcase classname="tests.test_c1_team" name="test_topup_leader_only_validation_and_balance" time="0.853" /><testcase classname="tests.test_c2_package" name="test_cross_day_and_multi_day_bookings_are_allowed" time="0.517" /><testcase classname="tests.test_c2_package" name="test_required_rotor_set_must_match_exactly" time="1.718" /><testcase classname="tests.test_c2_package" name="test_half_open_adjacency_and_overlap_conflicts" time="1.432" /><testcase classname="tests.test_c2_package" name="test_shared_required_rotor_conflicts_across_instruments" time="1.043"><failure message="assert 1998000 == 2000000&#10; +  where 1998000 = personal_balance()&#10; +    where personal_balance = &lt;conftest.Actor object at 0x000001E4036717F0&gt;.personal_balance">chen = &lt;conftest.Actor object at 0x000001E403670BC0&gt;
+wang = &lt;conftest.Actor object at 0x000001E4036717F0&gt;
+day = &lt;conftest.Slot object at 0x000001E403673DD0&gt;
+
+    def test_shared_required_rotor_conflicts_across_instruments(chen, wang, day):
+        cent1 = chen.instrument_id("CENT-01")
+        cent2 = chen.instrument_id("CENT-02")
+        rotor = chen.rotor_ids(cent1)[0]
+        assert rotor == wang.rotor_ids(cent2)[0]
+    
+        # A rotor hold on CENT-01 blocks CENT-02 for the same rotor time window.
+        assert chen.book(cent1, day.at(13, 0), day.at(14, 0), rotor_ids=[rotor]).status_code == 201
+        before = wang.personal_balance()
+        existing = {b["id"] for b in wang.bookings()}
+        expect_error(
+            wang.book(cent2, day.at(13, 30), day.at(14, 30), rotor_ids=[rotor]),
+            409,
+            "resource_conflict",
+        )
+&gt;       assert wang.personal_balance() == before
+E       assert 1998000 == 2000000
+E        +  where 1998000 = personal_balance()
+E        +    where personal_balance = &lt;conftest.Actor object at 0x000001E4036717F0&gt;.personal_balance
+
+verifier\tests\test_c2_package.py:158: AssertionError</failure></testcase><testcase classname="tests.test_c2_package" name="test_failed_package_is_atomic_no_hold_no_charge" time="1.113"><failure message="assert 1996000 == 1998000&#10; +  where 1996000 = personal_balance()&#10; +    where personal_balance = &lt;conftest.Actor object at 0x000001E40388FEC0&gt;.personal_balance">admin = &lt;conftest.Actor object at 0x000001E4037B69C0&gt;
+chen = &lt;conftest.Actor object at 0x000001E4035944A0&gt;
+wang = &lt;conftest.Actor object at 0x000001E40388FEC0&gt;
+prof_lin = &lt;conftest.Actor object at 0x000001E40388C7A0&gt;
+prof_zhao = &lt;conftest.Actor object at 0x000001E403869400&gt;
+day = &lt;conftest.Slot object at 0x000001E4037B7380&gt;
+
+    def test_failed_package_is_atomic_no_hold_no_charge(admin, chen, wang, prof_lin, prof_zhao, day):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+        rotor = chen.rotor_ids(cent1)[0]
+    
+        def maint(**payload):
+            return admin.post("/api/admin/maintenance", json=payload)
+    
+        # --- Scenario A: instrument free, rotor busy --------------------------------
+        a_start, a_end = day.at(10, 0), day.at(11, 0)
+        assert chen.book(cent1, a_start, a_end, rotor_ids=[rotor]).status_code == 201
+        wang_before = wang.personal_balance()
+        wang_ids = {b["id"] for b in wang.bookings()}
+        expect_error(wang.book(cent2, a_start, a_end, rotor_ids=[rotor]), 409, "resource_conflict")
+&gt;       assert wang.personal_balance() == wang_before
+E       assert 1996000 == 1998000
+E        +  where 1996000 = personal_balance()
+E        +    where personal_balance = &lt;conftest.Actor object at 0x000001E40388FEC0&gt;.personal_balance
+
+verifier\tests\test_c2_package.py:188: AssertionError</failure></testcase><testcase classname="tests.test_c2_package" name="test_maintenance_on_rotor_and_instrument" time="1.548"><failure message="AssertionError: POST http://win-csk7pm8r800:53366/api/admin/maintenance -&gt; 409: {&quot;detail&quot;:{&quot;code&quot;:&quot;resource_conflict&quot;,&quot;message&quot;:&quot;该时段与已有预约、保养或候补保留冲突&quot;}}&#10;assert 409 in (200, 201)&#10; +  where 409 = &lt;Response [409 Conflict]&gt;.status_code">admin = &lt;conftest.Actor object at 0x000001E4039539B0&gt;
+chen = &lt;conftest.Actor object at 0x000001E403950FB0&gt;
+prof_lin = &lt;conftest.Actor object at 0x000001E402AB23C0&gt;
+anon = &lt;conftest.Actor object at 0x000001E40394D160&gt;
+day = &lt;conftest.Slot object at 0x000001E40394FA70&gt;
+
+    def test_maintenance_on_rotor_and_instrument(admin, chen, prof_lin, anon, day):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+        spec = admin.instrument_id("SPEC-01")
+        rotor = chen.rotor_ids(cent1)[0]
+    
+        def maint(actor, **payload):
+            return actor.post("/api/admin/maintenance", json=payload)
+    
+        w_start, w_end = day.at(10, 0), day.at(11, 0)
+        first = maint(admin, rotor_id=rotor, start_at=iso(w_start), end_at=iso(w_end), reason="转子保养")
+        assert first.status_code in (200, 201), show(first)
+    
+        # Rotor maintenance blocks both instruments sharing the rotor, not unrelated instruments.
+        expect_error(chen.book(cent1, w_start, w_end, rotor_ids=[rotor]), 409, "resource_conflict")
+        expect_error(chen.book(cent2, w_start, w_end, rotor_ids=[rotor]), 409, "resource_conflict")
+        spec_ok = chen.book(spec, w_start, w_end)
+        assert spec_ok.status_code == 201, show(spec_ok)
+        # Adjacent booking after the maintenance end is allowed.
+        after = chen.book(cent1, day.at(11, 0), day.at(12, 0), rotor_ids=[rotor])
+        assert after.status_code == 201, show(after)
+        # Overlapping maintenance on the same rotor is rejected; on a separate resource is fine.
+        expect_error(
+            maint(admin, rotor_id=rotor, start_at=iso(day.at(10, 30)), end_at=iso(day.at(11, 30))),
+            409,
+            "resource_conflict",
+        )
+        other_resource = maint(admin, instrument_id=cent1, start_at=iso(w_start), end_at=iso(w_end))
+&gt;       assert other_resource.status_code in (200, 201), show(other_resource)
+E       AssertionError: POST http://win-csk7pm8r800:53366/api/admin/maintenance -&gt; 409: {"detail":{"code":"resource_conflict","message":"该时段与已有预约、保养或候补保留冲突"}}
+E       assert 409 in (200, 201)
+E        +  where 409 = &lt;Response [409 Conflict]&gt;.status_code
+
+verifier\tests\test_c2_package.py:269: AssertionError</failure></testcase><testcase classname="tests.test_c2_package" name="test_availability_filter_checks_instrument_and_all_rotors" time="0.984" /><testcase classname="tests.test_c3_waitlist" name="test_waitlist_create_shape_validation_and_no_free_slot_needed" time="2.890" /><testcase classname="tests.test_c3_waitlist" name="test_waitlist_list_is_own_only_and_ordered" time="1.093" /><testcase classname="tests.test_c3_waitlist" name="test_cancel_booking_offers_first_created_overlapping_waiting_entry" time="2.046" /><testcase classname="tests.test_c3_waitlist" name="test_offer_accept_creates_booking_once_and_blocks_repeat" time="0.996" /><testcase classname="tests.test_c3_waitlist" name="test_offer_reserves_rotor_and_accepts_on_team_account" time="1.682" /><testcase classname="tests.test_c3_waitlist" name="test_offer_skips_revoked_authorization_and_insufficient_balance" time="1.578" /><testcase classname="tests.test_c3_waitlist" name="test_offer_skips_entries_whose_window_is_still_occupied" time="1.054" /><testcase classname="tests.test_c3_waitlist" name="test_cancel_or_delete_offered_releases_hold_and_dispatches_next" time="1.463" /><testcase classname="tests.test_c3_waitlist" name="test_waitlist_cross_midnight_offer_accept_billing" time="0.833" /><testcase classname="tests.test_c3_waitlist" name="test_team_leader_waitlist_offer_when_balance_covers_current_price" time="1.775" /><testcase classname="tests.test_c3_waitlist" name="test_waitlist_acceptance_uses_price_version_at_accept_time" time="0.926" /><testcase classname="tests.test_c3_waitlist" name="test_accept_insufficient_funds_keeps_entry_offered" time="1.410" /><testcase classname="tests.test_c3_waitlist" name="test_offer_expiry_direct_accept_get_and_delete" time="9.245" /><testcase classname="tests.test_c4_pricing" name="test_price_versions_seed_migration_and_public_history" time="0.270" /><testcase classname="tests.test_c4_pricing" name="test_admin_price_change_permissions_validation_and_versioning" time="0.726" /><testcase classname="tests.test_c4_pricing" name="test_quote_public_billing_edges_and_no_side_checks" time="1.393" /><testcase classname="tests.test_c4_pricing" name="test_booking_bill_fields_personal_team_and_rotor" time="1.554" /><testcase classname="tests.test_c4_pricing" name="test_price_version_frozen_at_creation_and_refund_at_original_price" time="1.491" /><testcase classname="tests.test_c4_pricing" name="test_team_refund_is_original_price_to_team_account" time="0.719" /><testcase classname="tests.test_c4_pricing" name="test_cancel_refunds_only_its_own_order" time="1.004" /><testcase classname="tests.test_c4_pricing" name="test_instrument_price_filter_uses_current_half_hour_price" time="0.734" /><testcase classname="tests.test_concurrency" name="test_concurrency_32_same_instrument_one_winner" time="2.091" /><testcase classname="tests.test_concurrency" name="test_concurrency_32_shared_rotor_one_winner" time="2.202"><failure message="AssertionError: only the winning booking may be charged&#10;assert 1992500 == (1995000 - 1500)&#10; +  where 1992500 = personal_balance()&#10; +    where personal_balance = &lt;conftest.Actor object at 0x000001E403659CD0&gt;.personal_balance">admin = &lt;conftest.Actor object at 0x000001E403671E80&gt;
+chen = &lt;conftest.Actor object at 0x000001E403659CD0&gt;
+day = &lt;conftest.Slot object at 0x000001E403656C90&gt;
+
+    def test_concurrency_32_shared_rotor_one_winner(admin, chen, day):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+        rotor = chen.rotor_ids(cent1)[0]
+        assert rotor in chen.rotor_ids(cent2)
+        start, end = day.at(16, 0), day.at(16, 30)
+        before = chen.personal_balance()
+        clones = [chen.clone() for _ in range(32)]
+        # Warm the server connection pool before the burst so all requests are
+        # truly in flight together; otherwise pool growth alone can hide a race.
+        warm = _parallel(clones, lambda index: clones[index].get("/api/me").status_code)
+        assert warm == [200] * 32
+    
+        def attempt(index: int):
+            instrument = cent1 if index % 2 == 0 else cent2
+            resp = clones[index].book(instrument, start, end, rotor_ids=[rotor])
+            try:
+                body = resp.json()
+            except Exception:
+                body = None
+            return resp.status_code, body, instrument
+    
+        results = _parallel(clones, attempt)
+        codes = [status for status, _, _ in results]
+        assert not [c for c in codes if c &gt;= 500], f"5xx under concurrency: {codes}"
+        winners = [(body, instrument) for status, body, instrument in results if status == 201]
+        conflicts = [body for status, body, _ in results if status == 409]
+        assert len(winners) == 1, f"exactly one shared-rotor booking must win, got {codes}"
+        assert len(conflicts) == 31, f"all other attempts must be 409, got {codes}"
+        for body in conflicts:
+            assert isinstance(body, dict) and body["detail"]["code"] == "resource_conflict", body
+    
+        winner, instrument = winners[0]
+&gt;       assert chen.personal_balance() == before - winner["charged_cents"], (
+            "only the winning booking may be charged"
+        )
+E       AssertionError: only the winning booking may be charged
+E       assert 1992500 == (1995000 - 1500)
+E        +  where 1992500 = personal_balance()
+E        +    where personal_balance = &lt;conftest.Actor object at 0x000001E403659CD0&gt;.personal_balance
+
+verifier\tests\test_concurrency.py:111: AssertionError</failure></testcase><testcase classname="tests.test_concurrency" name="test_concurrency_32_waitlist_accept_one_winner" time="2.058" /><testcase classname="tests.test_legacy" name="test_health_login_logout_and_me" time="0.322" /><testcase classname="tests.test_legacy" name="test_anonymous_cannot_use_booking_or_admin_endpoints" time="0.046" /><testcase classname="tests.test_legacy" name="test_instrument_list_category_price_filters_and_detail" time="0.776" /><testcase classname="tests.test_legacy" name="test_personal_booking_price_deduction_visibility_and_cancel" time="0.771" /><testcase classname="tests.test_legacy" name="test_booking_list_order_and_isolation" time="0.568" /><testcase classname="tests.test_legacy" name="test_personal_booking_validation_conflict_and_half_open_boundaries" time="0.787" /><testcase classname="tests.test_legacy" name="test_admin_maintenance_legacy_flow" time="0.754" /><testcase classname="tests.test_ui" name="test_ui_login_category_filter_and_package_booking_bill" time="0.001"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:193: browser checks run only when LABSLOT_UI=1</skipped></testcase><testcase classname="tests.test_ui" name="test_ui_team_leader_authorization_topup_and_member_readonly" time="0.001"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:320: browser checks run only when LABSLOT_UI=1</skipped></testcase><testcase classname="tests.test_ui" name="test_ui_waitlist_countdown_accept_cancel_and_error_message" time="0.001"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:429: browser checks run only when LABSLOT_UI=1</skipped></testcase><testcase classname="tests.test_ui" name="test_ui_waitlist_offer_expires_and_hides_valid_offer" time="0.001"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:561: browser checks run only when LABSLOT_UI=1</skipped></testcase><testcase classname="tests.test_ui" name="test_ui_responsive_no_horizontal_scroll_and_tab_reachability" time="0.002"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:615: browser checks run only when LABSLOT_UI=1</skipped></testcase></testsuite></testsuites>

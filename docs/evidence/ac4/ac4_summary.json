@@ -1,0 +1,173 @@
+{
+  "offer_ttl_seconds": "5",
+  "generated_at": "2026-12-28T17:12:54Z",
+  "all_expected": true,
+  "rows": [
+    {
+      "variant": "reference",
+      "exit": 0,
+      "seconds": 86.7,
+      "log": "docs\\evidence\\ac4\\log_reference.txt",
+      "tests": 51,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 5,
+      "failed_tests": [],
+      "expected": "PASS",
+      "verdict": "PASS"
+    },
+    {
+      "variant": "alternate",
+      "exit": 0,
+      "seconds": 102.7,
+      "log": "docs\\evidence\\ac4\\log_alternate.txt",
+      "tests": 51,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 5,
+      "failed_tests": [],
+      "expected": "PASS",
+      "verdict": "ALTERNATE PASS"
+    },
+    {
+      "variant": "m1_trust_body_role",
+      "exit": 1,
+      "seconds": 86.0,
+      "log": "docs\\evidence\\ac4\\log_m1_trust_body_role.txt",
+      "tests": 51,
+      "failures": 1,
+      "errors": 0,
+      "skipped": 5,
+      "failed_tests": [
+        "tests.test_c1_team::test_team_booking_validation_and_identity_spoofing"
+      ],
+      "expected": "KILLED",
+      "verdict": "KILLED",
+      "killer_tests": [
+        "tests.test_c1_team::test_team_booking_validation_and_identity_spoofing"
+      ]
+    },
+    {
+      "variant": "m2_app_layer_conflict",
+      "exit": 1,
+      "seconds": 64.7,
+      "log": "docs\\evidence\\ac4\\log_m2_app_layer_conflict.txt",
+      "tests": 51,
+      "failures": 1,
+      "errors": 0,
+      "skipped": 5,
+      "failed_tests": [
+        "tests.test_concurrency::test_concurrency_32_same_instrument_one_winner"
+      ],
+      "expected": "KILLED",
+      "verdict": "KILLED",
+      "killer_tests": [
+        "tests.test_concurrency::test_concurrency_32_same_instrument_one_winner"
+      ]
+    },
+    {
+      "variant": "m3_partial_set_commit",
+      "exit": 1,
+      "seconds": 71.3,
+      "log": "docs\\evidence\\ac4\\log_m3_partial_set_commit.txt",
+      "tests": 51,
+      "failures": 4,
+      "errors": 0,
+      "skipped": 5,
+      "failed_tests": [
+        "tests.test_c2_package::test_shared_required_rotor_conflicts_across_instruments",
+        "tests.test_c2_package::test_failed_package_is_atomic_no_hold_no_charge",
+        "tests.test_c2_package::test_maintenance_on_rotor_and_instrument",
+        "tests.test_concurrency::test_concurrency_32_shared_rotor_one_winner"
+      ],
+      "expected": "KILLED",
+      "verdict": "KILLED",
+      "killer_tests": [
+        "tests.test_c2_package::test_shared_required_rotor_conflicts_across_instruments",
+        "tests.test_c2_package::test_failed_package_is_atomic_no_hold_no_charge",
+        "tests.test_c2_package::test_maintenance_on_rotor_and_instrument",
+        "tests.test_concurrency::test_concurrency_32_shared_rotor_one_winner"
+      ]
+    },
+    {
+      "variant": "m4_eligibility_at_creation",
+      "exit": 1,
+      "seconds": 68.5,
+      "log": "docs\\evidence\\ac4\\log_m4_eligibility_at_creation.txt",
+      "tests": 51,
+      "failures": 4,
+      "errors": 0,
+      "skipped": 5,
+      "failed_tests": [
+        "tests.test_c1_team::test_authorization_is_judged_at_booking_start_not_creation",
+        "tests.test_c1_team::test_authorization_expired_at_creation_but_valid_at_past_start",
+        "tests.test_c3_waitlist::test_offer_reserves_rotor_and_accepts_on_team_account",
+        "tests.test_c3_waitlist::test_offer_skips_revoked_authorization_and_insufficient_balance"
+      ],
+      "expected": "KILLED",
+      "verdict": "KILLED",
+      "killer_tests": [
+        "tests.test_c1_team::test_authorization_is_judged_at_booking_start_not_creation",
+        "tests.test_c1_team::test_authorization_expired_at_creation_but_valid_at_past_start",
+        "tests.test_c3_waitlist::test_offer_skips_revoked_authorization_and_insufficient_balance"
+      ]
+    },
+    {
+      "variant": "m5_accept_expired_offer",
+      "exit": 1,
+      "seconds": 72.5,
+      "log": "docs\\evidence\\ac4\\log_m5_accept_expired_offer.txt",
+      "tests": 51,
+      "failures": 1,
+      "errors": 0,
+      "skipped": 5,
+      "failed_tests": [
+        "tests.test_c3_waitlist::test_offer_expiry_direct_accept_get_and_delete"
+      ],
+      "expected": "KILLED",
+      "verdict": "KILLED",
+      "killer_tests": [
+        "tests.test_c3_waitlist::test_offer_expiry_direct_accept_get_and_delete"
+      ]
+    },
+    {
+      "variant": "m6_repeated_rounding",
+      "exit": 1,
+      "seconds": 78.3,
+      "log": "docs\\evidence\\ac4\\log_m6_repeated_rounding.txt",
+      "tests": 51,
+      "failures": 15,
+      "errors": 0,
+      "skipped": 5,
+      "failed_tests": [
+        "tests.test_c1_team::test_authorization_is_judged_at_booking_start_not_creation",
+        "tests.test_c1_team::test_team_booking_validation_and_identity_spoofing",
+        "tests.test_c2_package::test_cross_day_and_multi_day_bookings_are_allowed",
+        "tests.test_c3_waitlist::test_offer_accept_creates_booking_once_and_blocks_repeat",
+        "tests.test_c3_waitlist::test_offer_reserves_rotor_and_accepts_on_team_account",
+        "tests.test_c3_waitlist::test_waitlist_cross_midnight_offer_accept_billing",
+        "tests.test_c3_waitlist::test_waitlist_acceptance_uses_price_version_at_accept_time",
+        "tests.test_c3_waitlist::test_accept_insufficient_funds_keeps_entry_offered",
+        "tests.test_c4_pricing::test_quote_public_billing_edges_and_no_side_checks",
+        "tests.test_c4_pricing::test_booking_bill_fields_personal_team_and_rotor",
+        "tests.test_c4_pricing::test_price_version_frozen_at_creation_and_refund_at_original_price",
+        "tests.test_c4_pricing::test_team_refund_is_original_price_to_team_account",
+        "tests.test_c4_pricing::test_cancel_refunds_only_its_own_order",
+        "tests.test_concurrency::test_concurrency_32_same_instrument_one_winner",
+        "tests.test_legacy::test_personal_booking_price_deduction_visibility_and_cancel"
+      ],
+      "expected": "KILLED",
+      "verdict": "KILLED",
+      "killer_tests": [
+        "tests.test_c2_package::test_cross_day_and_multi_day_bookings_are_allowed",
+        "tests.test_c3_waitlist::test_waitlist_cross_midnight_offer_accept_billing",
+        "tests.test_c3_waitlist::test_waitlist_acceptance_uses_price_version_at_accept_time",
+        "tests.test_c4_pricing::test_quote_public_billing_edges_and_no_side_checks",
+        "tests.test_c4_pricing::test_booking_bill_fields_personal_team_and_rotor",
+        "tests.test_c4_pricing::test_price_version_frozen_at_creation_and_refund_at_original_price",
+        "tests.test_c4_pricing::test_team_refund_is_original_price_to_team_account",
+        "tests.test_legacy::test_personal_booking_price_deduction_visibility_and_cancel"
+      ]
+    }
+  ]
+}

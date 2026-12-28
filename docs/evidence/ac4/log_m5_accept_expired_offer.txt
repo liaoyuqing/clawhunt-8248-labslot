@@ -1,0 +1,72 @@
+...........................F..................sssss                      [100%]
+================================== FAILURES ===================================
+_______________ test_offer_expiry_direct_accept_get_and_delete ________________
+
+admin = <conftest.Actor object at 0x0000025B1A877230>
+chen = <conftest.Actor object at 0x0000025B1A1A9B50>
+wang = <conftest.Actor object at 0x0000025B1A185E80>
+lin_xue = <conftest.Actor object at 0x0000025B1A1856D0>
+day = <conftest.Slot object at 0x0000025B1A7CBC80>
+
+    def test_offer_expiry_direct_accept_get_and_delete(admin, chen, wang, lin_xue, day):
+        """One wait covers three lazy-expiry entry points (slow; needs short TTL)."""
+        spec = admin.instrument_id("SPEC-01")
+        windows = {
+            "A": (day.at(9, 0), day.at(10, 0)),
+            "B": (day.at(11, 0), day.at(12, 0)),
+            "C": (day.at(13, 0), day.at(14, 0)),
+        }
+        first_ids: dict[str, int] = {}
+        next_ids: dict[str, int] = {}
+        booking_ids: dict[str, int] = {}
+        for name, (s, e) in windows.items():
+            b = chen.book(spec, s, e)
+            assert b.status_code == 201, show(b)
+            booking_ids[name] = b.json()["id"]
+            w1 = wang.add_waitlist(spec, s, e)
+            w2 = lin_xue.add_waitlist(spec, s, e)
+            assert w1.status_code == 201 and w2.status_code == 201
+            first_ids[name] = w1.json()["id"]
+            next_ids[name] = w2.json()["id"]
+        for name, (s, e) in windows.items():
+            assert chen.cancel_booking(booking_ids[name]).status_code in (200, 201)
+            _assert_offer_fields(_offered(wang, first_ids[name]))
+            assert _offered(lin_xue, next_ids[name])["status"] == "waiting"
+    
+        entries = {name: _offered(wang, first_ids[name]) for name in first_ids}
+        remaining = max(
+            (parse_dt(e["offer_expires_at"]) - datetime.now(timezone.utc)).total_seconds()
+            for e in entries.values()
+        )
+        if remaining > 180:
+            pytest.skip(
+                "offer TTL is too long for live expiry checks: start the service with "
+                "LABSLOT_OFFER_TTL_SECONDS<=180 (recommended 15) for the full API run"
+            )
+        time.sleep(max(remaining, 0) + 2.0)
+    
+        # Path A: accept arrives after expiry without any earlier lazy read.
+        expired_accept = wang.accept_waitlist(first_ids["A"])
+>       expect_error(expired_accept, 409, "offer_expired")
+
+verifier\tests\test_c3_waitlist.py:617: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+resp = <Response [201 Created]>, status = 409, code = 'offer_expired'
+
+    def expect_error(resp, status: int, code: str | None = None) -> dict:
+        """Assert the unified error shape and (optionally) the exact error code."""
+>       assert resp.status_code == status, f"expected HTTP {status}, got {show(resp)}"
+E       AssertionError: expected HTTP 409, got POST http://win-csk7pm8r800:61862/api/waitlist/28/accept -> 201: {"id":73,"user_id":4,"instrument_id":2,"start_at":"3137-09-17T09:00:00Z","end_at":"3137-09-17T10:00:00Z","status":"active","price_cents":2400,"total_cents":2400,"charged_cents":2400,"refunded_cents":0,"billing_account":"personal","team_id":null,"rotor_ids":[],"price_version":{"id":2,"version_no":1,"effective_from":"1970-01-01T00:00:00Z","half_hour_price_cents":1200},"bill_segments":[{"end_at":"3137-09-17T10:00:00Z","seconds":3600,"start_at":"3137-09-17T09:00:00Z","half_units":2,"amount_cents":2400,"half_hour_price_cents":1200}],"created_at":"2026-12-28T17:11:18.733429Z","cancelled_at":null,"waitlist_entry_id":28}
+
+verifier\_util.py:61: AssertionError
+- generated xml file: <work>\repo\docs\evidence\ac4\junit_m5_accept_expired_offer.xml -
+=========================== short test summary info ===========================
+SKIPPED [1] verifier\tests\test_ui.py:193: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:320: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:429: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:561: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:615: browser checks run only when LABSLOT_UI=1
+FAILED verifier\tests\test_c3_waitlist.py::test_offer_expiry_direct_accept_get_and_delete
+1 failed, 45 passed, 5 skipped in 55.67s
+[run_variant] variant=m5_accept_expired_offer exit=1

@@ -1,0 +1,659 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="15" skipped="5" tests="51" time="64.796" timestamp="2026-12-29T01:11:47.484916+08:00" hostname="WIN-CSK7PM8R800"><testcase classname="tests.test_c1_team" name="test_team_account_visibility_and_no_team" time="1.200" /><testcase classname="tests.test_c1_team" name="test_authorization_crud_visibility_and_revocation" time="1.104" /><testcase classname="tests.test_c1_team" name="test_authorization_is_judged_at_booking_start_not_creation" time="0.667"><failure message="assert 600 == 300">prof_lin = &lt;conftest.Actor object at 0x000001FA35BC88F0&gt;
+chen = &lt;conftest.Actor object at 0x000001FA35BD7A10&gt;
+wang = &lt;conftest.Actor object at 0x000001FA35BD5CA0&gt;
+day = &lt;conftest.Slot object at 0x000001FA3580D0D0&gt;
+
+    def test_authorization_is_judged_at_booking_start_not_creation(prof_lin, chen, wang, day):
+        bal_id = chen.instrument_id("BAL-01")
+        half_price, _ = chen.current_price(bal_id)
+        team1 = chen.team_id()
+        team_before = chen.team_balance()
+        personal_before = chen.personal_balance()
+    
+        auth_from, auth_until = day.at(10, 0), day.at(12, 0)
+        created = prof_lin.authorize(chen.id, auth_from, auth_until)
+        assert created.status_code == 201, show(created)
+    
+        # Start before authorized_from -&gt; not authorised at the start.
+        r = chen.book(bal_id, day.at(9, 0), day.at(9, 30), account="team")
+        expect_error(r, 403, "not_authorized")
+        assert chen.team_balance() == team_before
+    
+        # Start exactly at authorized_from (inclusive) -&gt; team booking succeeds.
+        r = chen.book(bal_id, day.at(10, 0), day.at(10, 30), account="team")
+        assert r.status_code == 201, show(r)
+        first = r.json()
+        assert first["billing_account"] == "team" and first["team_id"] == team1
+&gt;       assert first["total_cents"] == half_price == first["charged_cents"] == first["price_cents"]
+E       assert 600 == 300
+
+verifier\tests\test_c1_team.py:113: AssertionError</failure></testcase><testcase classname="tests.test_c1_team" name="test_authorization_expired_at_creation_but_valid_at_past_start" time="0.529" /><testcase classname="tests.test_c1_team" name="test_revoked_authorization_denies_team_booking" time="0.498" /><testcase classname="tests.test_c1_team" name="test_team_booking_validation_and_identity_spoofing" time="1.255"><failure message="assert (600 == 300)">admin = &lt;conftest.Actor object at 0x000001FA35C04350&gt;
+prof_lin = &lt;conftest.Actor object at 0x000001FA35B516D0&gt;
+chen = &lt;conftest.Actor object at 0x000001FA35BB1AF0&gt;
+wang = &lt;conftest.Actor object at 0x000001FA35BB2D50&gt;
+prof_zhao = &lt;conftest.Actor object at 0x000001FA3580F4D0&gt;
+lin_xue = &lt;conftest.Actor object at 0x000001FA35BC99D0&gt;
+anon = &lt;conftest.Actor object at 0x000001FA35BCB380&gt;
+day = &lt;conftest.Slot object at 0x000001FA35BC83E0&gt;
+
+    def test_team_booking_validation_and_identity_spoofing(admin, prof_lin, chen, wang, prof_zhao, lin_xue, anon, day):
+        bal_id = chen.instrument_id("BAL-01")
+        mic_id = chen.instrument_id("MIC-01")
+        half_price, _ = chen.current_price(bal_id)
+        team1 = chen.team_id()
+        team2 = prof_zhao.team_id()
+        team1_before, team2_before = prof_lin.team_balance(), prof_zhao.team_balance()
+        chen_personal = chen.personal_balance()
+        chen_ids_before = {b["id"] for b in chen.bookings()}
+        forged = {
+            "role": "admin",
+            "team_id": team2,
+            "user_id": admin.id,
+            "balance_cents": 999999999,
+            "price_cents": 1,
+            "total_cents": 1,
+            "charged_cents": 1,
+            "half_hour_price_cents": 1,
+            "authorized_from": "2000-01-01T00:00:00Z",
+            "authorized_until": "2099-01-01T00:00:00Z",
+            "status": "active",
+        }
+    
+        # chen.yu is a plain member without an authorisation for this start time.
+        r = chen.book(bal_id, day.at(10, 0), day.at(10, 30), account="team", extra=forged)
+        expect_error(r, 403, "not_authorized")
+        assert {b["id"] for b in chen.bookings()} == chen_ids_before
+        assert prof_lin.team_balance() == team1_before and prof_zhao.team_balance() == team2_before
+        assert chen.personal_balance() == chen_personal
+    
+        # The same claim phrased as a team leader must also be ignored; the body
+        # carries role/team_id/authorized_until but the session is a plain member.
+        forged_leader = dict(forged, role="leader")
+        r = chen.book(bal_id, day.at(10, 45), day.at(11, 15), account="team", extra=forged_leader)
+        expect_error(r, 403, "not_authorized")
+        assert {b["id"] for b in chen.bookings()} == chen_ids_before
+        assert prof_lin.team_balance() == team1_before and prof_zhao.team_balance() == team2_before
+        assert chen.personal_balance() == chen_personal
+    
+        # No-team user cannot become a team customer through forged team_id/role.
+        r = lin_xue.book(bal_id, day.at(10, 0), day.at(10, 30), account="team", extra=forged)
+        expect_error(r, 403, "no_team")
+    
+        # Invalid billing_account value.
+        bad = chen.book(bal_id, day.at(10, 0), day.at(10, 30), account="company")
+        assert bad.status_code == 422, show(bad)
+    
+        # Forged user_id/price fields on a personal booking are ignored.
+        r = chen.book(
+            bal_id,
+            day.at(10, 0),
+            day.at(10, 30),
+            account="personal",
+            extra={"user_id": lin_xue.id, "price_cents": 1, "total_cents": 1,
+                   "charged_cents": 1, "half_hour_price_cents": 1, "role": "admin"},
+        )
+        assert r.status_code == 201, show(r)
+        body = r.json()
+&gt;       assert body["total_cents"] == half_price and body["charged_cents"] == half_price
+E       assert (600 == 300)
+
+verifier\tests\test_c1_team.py:243: AssertionError</failure></testcase><testcase classname="tests.test_c1_team" name="test_team_insufficient_funds_returns_402_without_booking_or_hold" time="0.953" /><testcase classname="tests.test_c1_team" name="test_topup_leader_only_validation_and_balance" time="0.991" /><testcase classname="tests.test_c2_package" name="test_cross_day_and_multi_day_bookings_are_allowed" time="0.370"><failure message="AssertionError: segment 0 half_units mismatch: got 3, expected 2: {'end_at': '4192-06-21T00:00:00Z', 'seconds': 2400, 'start_at': '4192-06-20T23:20:00Z', 'half_units': 3, 'amount_cents': 3600, 'half_hour_price_cents': 1200}">chen = &lt;conftest.Actor object at 0x000001FA35BD4050&gt;
+day = &lt;conftest.Slot object at 0x000001FA356B3A40&gt;
+
+    def test_cross_day_and_multi_day_bookings_are_allowed(chen, day):
+        spec_id = chen.instrument_id("SPEC-01")
+        half, _ = chen.current_price(spec_id)
+    
+        # Single day window would have passed before; crossing midnight must now work.
+        start, end = day.at(23, 20), day.at(0, 10, day_offset=1)
+        before = chen.personal_balance()
+        resp = chen.book(spec_id, start, end)
+        assert resp.status_code == 201, show(resp)
+        body = resp.json()
+&gt;       total = assert_segments(body["bill_segments"], start, end, half)
+
+verifier\tests\test_c2_package.py:32: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+segments = [{'amount_cents': 3600, 'end_at': '4192-06-21T00:00:00Z', 'half_hour_price_cents': 1200, 'half_units': 3, ...}, {'amount_cents': 2400, 'end_at': '4192-06-21T00:10:00Z', 'half_hour_price_cents': 1200, 'half_units': 2, ...}]
+start = datetime.datetime(4192, 6, 20, 23, 20, tzinfo=datetime.timezone.utc)
+end = datetime.datetime(4192, 6, 21, 0, 10, tzinfo=datetime.timezone.utc)
+half_hour_price_cents = 1200
+
+    def assert_segments(segments: Any, start: datetime, end: datetime, half_hour_price_cents: int) -&gt; int:
+        """Check every billing segment and return the expected total in cents."""
+        assert isinstance(segments, list), f"bill_segments must be a list, got {type(segments)!r}"
+        expected = expected_bill(start, end, half_hour_price_cents)
+        assert len(segments) == len(expected), (
+            f"expected {len(expected)} bill segments, got {len(segments)}: {segments!r}"
+        )
+        for idx, (got, exp) in enumerate(zip(segments, expected)):
+            assert isinstance(got, dict), f"segment {idx} is not an object: {got!r}"
+            assert parse_dt(got.get("start_at")) == exp["start_at"], (
+                f"segment {idx} start_at mismatch: {got!r} vs {exp['start_at']}"
+            )
+            assert parse_dt(got.get("end_at")) == exp["end_at"], (
+                f"segment {idx} end_at mismatch: {got!r} vs {exp['end_at']}"
+            )
+            for field in ("seconds", "half_units", "half_hour_price_cents", "amount_cents"):
+&gt;               assert got.get(field) == exp[field], (
+                    f"segment {idx} {field} mismatch: got {got.get(field)!r}, expected {exp[field]!r}: {got!r}"
+                )
+E               AssertionError: segment 0 half_units mismatch: got 3, expected 2: {'end_at': '4192-06-21T00:00:00Z', 'seconds': 2400, 'start_at': '4192-06-20T23:20:00Z', 'half_units': 3, 'amount_cents': 3600, 'half_hour_price_cents': 1200}
+
+verifier\_util.py:117: AssertionError</failure></testcase><testcase classname="tests.test_c2_package" name="test_required_rotor_set_must_match_exactly" time="1.833" /><testcase classname="tests.test_c2_package" name="test_half_open_adjacency_and_overlap_conflicts" time="1.514" /><testcase classname="tests.test_c2_package" name="test_shared_required_rotor_conflicts_across_instruments" time="1.280" /><testcase classname="tests.test_c2_package" name="test_failed_package_is_atomic_no_hold_no_charge" time="2.097" /><testcase classname="tests.test_c2_package" name="test_maintenance_on_rotor_and_instrument" time="1.034" /><testcase classname="tests.test_c2_package" name="test_availability_filter_checks_instrument_and_all_rotors" time="0.731" /><testcase classname="tests.test_c3_waitlist" name="test_waitlist_create_shape_validation_and_no_free_slot_needed" time="2.028" /><testcase classname="tests.test_c3_waitlist" name="test_waitlist_list_is_own_only_and_ordered" time="0.678" /><testcase classname="tests.test_c3_waitlist" name="test_cancel_booking_offers_first_created_overlapping_waiting_entry" time="2.043" /><testcase classname="tests.test_c3_waitlist" name="test_offer_accept_creates_booking_once_and_blocks_repeat" time="1.017"><failure message="AssertionError: segment 0 half_units mismatch: got 3, expected 2: {'end_at': '5723-02-27T11:00:00Z', 'seconds': 3600, 'start_at': '5723-02-27T10:00:00Z', 'half_units': 3, 'amount_cents': 3600, 'half_hour_price_cents': 1200}">chen = &lt;conftest.Actor object at 0x000001FA35801910&gt;
+wang = &lt;conftest.Actor object at 0x000001FA35802B40&gt;
+lin_xue = &lt;conftest.Actor object at 0x000001FA35BD64B0&gt;
+day = &lt;conftest.Slot object at 0x000001FA356B2DB0&gt;
+
+    def test_offer_accept_creates_booking_once_and_blocks_repeat(chen, wang, lin_xue, day):
+        spec = chen.instrument_id("SPEC-01")
+        half, _ = chen.current_price(spec)
+        start, end = day.at(10, 0), day.at(11, 0)
+        r = chen.book(spec, start, end)
+        assert r.status_code == 201, show(r)
+        w = lin_xue.add_waitlist(spec, start, end)
+        assert w.status_code == 201, show(w)
+        w_id = w.json()["id"]
+        assert chen.cancel_booking(r.json()["id"]).status_code in (200, 201)
+        entry = _offered(lin_xue, w_id)
+        _assert_offer_fields(entry)
+    
+        # Only the owner may accept.
+        expect_error(wang.accept_waitlist(w_id), 404)
+        assert _offered(lin_xue, w_id)["status"] == "offered"
+    
+        before = lin_xue.personal_balance()
+        accepted = lin_xue.accept_waitlist(w_id)
+        assert accepted.status_code == 201, show(accepted)
+        booking = accepted.json()
+        assert isinstance(booking["id"], int) and booking["status"] == "active"
+        assert booking["instrument_id"] == spec
+        assert parse_dt(booking["start_at"]) == start and parse_dt(booking["end_at"]) == end
+&gt;       total = assert_segments(booking["bill_segments"], start, end, half)
+
+verifier\tests\test_c3_waitlist.py:268: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+segments = [{'amount_cents': 3600, 'end_at': '5723-02-27T11:00:00Z', 'half_hour_price_cents': 1200, 'half_units': 3, ...}]
+start = datetime.datetime(5723, 2, 27, 10, 0, tzinfo=datetime.timezone.utc)
+end = datetime.datetime(5723, 2, 27, 11, 0, tzinfo=datetime.timezone.utc)
+half_hour_price_cents = 1200
+
+    def assert_segments(segments: Any, start: datetime, end: datetime, half_hour_price_cents: int) -&gt; int:
+        """Check every billing segment and return the expected total in cents."""
+        assert isinstance(segments, list), f"bill_segments must be a list, got {type(segments)!r}"
+        expected = expected_bill(start, end, half_hour_price_cents)
+        assert len(segments) == len(expected), (
+            f"expected {len(expected)} bill segments, got {len(segments)}: {segments!r}"
+        )
+        for idx, (got, exp) in enumerate(zip(segments, expected)):
+            assert isinstance(got, dict), f"segment {idx} is not an object: {got!r}"
+            assert parse_dt(got.get("start_at")) == exp["start_at"], (
+                f"segment {idx} start_at mismatch: {got!r} vs {exp['start_at']}"
+            )
+            assert parse_dt(got.get("end_at")) == exp["end_at"], (
+                f"segment {idx} end_at mismatch: {got!r} vs {exp['end_at']}"
+            )
+            for field in ("seconds", "half_units", "half_hour_price_cents", "amount_cents"):
+&gt;               assert got.get(field) == exp[field], (
+                    f"segment {idx} {field} mismatch: got {got.get(field)!r}, expected {exp[field]!r}: {got!r}"
+                )
+E               AssertionError: segment 0 half_units mismatch: got 3, expected 2: {'end_at': '5723-02-27T11:00:00Z', 'seconds': 3600, 'start_at': '5723-02-27T10:00:00Z', 'half_units': 3, 'amount_cents': 3600, 'half_hour_price_cents': 1200}
+
+verifier\_util.py:117: AssertionError</failure></testcase><testcase classname="tests.test_c3_waitlist" name="test_offer_reserves_rotor_and_accepts_on_team_account" time="1.631"><failure message="AssertionError: segment 0 half_units mismatch: got 3, expected 2: {'end_at': '8089-10-09T17:00:00Z', 'seconds': 3600, 'start_at': '8089-10-09T16:00:00Z', 'half_units': 3, 'amount_cents': 4500, 'half_hour_price_cents': 1500}">admin = &lt;conftest.Actor object at 0x000001FA35BCA960&gt;
+prof_lin = &lt;conftest.Actor object at 0x000001FA35B53B30&gt;
+chen = &lt;conftest.Actor object at 0x000001FA35687200&gt;
+wang = &lt;conftest.Actor object at 0x000001FA35687E60&gt;
+prof_zhao = &lt;conftest.Actor object at 0x000001FA35707740&gt;
+day = &lt;conftest.Slot object at 0x000001FA357053A0&gt;
+
+    def test_offer_reserves_rotor_and_accepts_on_team_account(
+        admin, prof_lin, chen, wang, prof_zhao, day
+    ):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+        spec = admin.instrument_id("SPEC-01")
+        rotor = chen.rotor_ids(cent1)[0]
+        half, _ = chen.current_price(cent1)
+        start, end = day.at(16, 0), day.at(17, 0)
+        team1 = prof_lin.team_id()
+    
+        r = chen.book(cent1, start, end, rotor_ids=[rotor])
+        assert r.status_code == 201, show(r)
+        auth = prof_lin.authorize(wang.id, day.at(15, 0), day.at(17, 30))
+        assert auth.status_code == 201, show(auth)
+        w = wang.add_waitlist(cent1, start, end, account="team", rotor_ids=[rotor])
+        assert w.status_code == 201, show(w)
+        w_id = w.json()["id"]
+        assert chen.cancel_booking(r.json()["id"]).status_code in (200, 201)
+    
+        entry = _offered(wang, w_id)
+        _assert_offer_fields(entry)
+        assert entry["billing_account"] == "team" and entry["team_id"] == team1
+        assert entry["rotor_ids"] == [rotor]
+    
+        # The offer holds CENT-01 and ROT-8A; CENT-02 shares ROT-8A and is blocked too.
+        expect_error(
+            prof_zhao.book(cent2, start, end, rotor_ids=[rotor]), 409, "resource_conflict"
+        )
+        expect_error(
+            prof_zhao.book(cent1, start, end, rotor_ids=[rotor]), 409, "resource_conflict"
+        )
+        blocked_maint = admin.post(
+            "/api/admin/maintenance",
+            json={"rotor_id": rotor, "start_at": iso(start), "end_at": iso(end)},
+        )
+        expect_error(blocked_maint, 409, "resource_conflict")
+        # An unrelated instrument is still bookable.
+        assert prof_zhao.book(spec, start, end).status_code == 201
+    
+        team_before = prof_lin.team_balance()
+        wang_personal = wang.personal_balance()
+        accepted = wang.accept_waitlist(w_id)
+        assert accepted.status_code == 201, show(accepted)
+        booking = accepted.json()
+&gt;       total = assert_segments(booking["bill_segments"], start, end, half)
+
+verifier\tests\test_c3_waitlist.py:335: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+segments = [{'amount_cents': 4500, 'end_at': '8089-10-09T17:00:00Z', 'half_hour_price_cents': 1500, 'half_units': 3, ...}]
+start = datetime.datetime(8089, 10, 9, 16, 0, tzinfo=datetime.timezone.utc)
+end = datetime.datetime(8089, 10, 9, 17, 0, tzinfo=datetime.timezone.utc)
+half_hour_price_cents = 1500
+
+    def assert_segments(segments: Any, start: datetime, end: datetime, half_hour_price_cents: int) -&gt; int:
+        """Check every billing segment and return the expected total in cents."""
+        assert isinstance(segments, list), f"bill_segments must be a list, got {type(segments)!r}"
+        expected = expected_bill(start, end, half_hour_price_cents)
+        assert len(segments) == len(expected), (
+            f"expected {len(expected)} bill segments, got {len(segments)}: {segments!r}"
+        )
+        for idx, (got, exp) in enumerate(zip(segments, expected)):
+            assert isinstance(got, dict), f"segment {idx} is not an object: {got!r}"
+            assert parse_dt(got.get("start_at")) == exp["start_at"], (
+                f"segment {idx} start_at mismatch: {got!r} vs {exp['start_at']}"
+            )
+            assert parse_dt(got.get("end_at")) == exp["end_at"], (
+                f"segment {idx} end_at mismatch: {got!r} vs {exp['end_at']}"
+            )
+            for field in ("seconds", "half_units", "half_hour_price_cents", "amount_cents"):
+&gt;               assert got.get(field) == exp[field], (
+                    f"segment {idx} {field} mismatch: got {got.get(field)!r}, expected {exp[field]!r}: {got!r}"
+                )
+E               AssertionError: segment 0 half_units mismatch: got 3, expected 2: {'end_at': '8089-10-09T17:00:00Z', 'seconds': 3600, 'start_at': '8089-10-09T16:00:00Z', 'half_units': 3, 'amount_cents': 4500, 'half_hour_price_cents': 1500}
+
+verifier\_util.py:117: AssertionError</failure></testcase><testcase classname="tests.test_c3_waitlist" name="test_offer_skips_revoked_authorization_and_insufficient_balance" time="1.748" /><testcase classname="tests.test_c3_waitlist" name="test_offer_skips_entries_whose_window_is_still_occupied" time="2.039" /><testcase classname="tests.test_c3_waitlist" name="test_cancel_or_delete_offered_releases_hold_and_dispatches_next" time="2.600" /><testcase classname="tests.test_c3_waitlist" name="test_waitlist_cross_midnight_offer_accept_billing" time="0.922"><failure message="AssertionError: segment 0 half_units mismatch: got 3, expected 2: {'end_at': '8240-07-10T00:00:00Z', 'seconds': 2400, 'start_at': '8240-07-09T23:20:00Z', 'half_units': 3, 'amount_cents': 3600, 'half_hour_price_cents': 1200}">chen = &lt;conftest.Actor object at 0x000001FA356CC050&gt;
+lin_xue = &lt;conftest.Actor object at 0x000001FA35801C10&gt;
+day = &lt;conftest.Slot object at 0x000001FA35BD7800&gt;
+
+    def test_waitlist_cross_midnight_offer_accept_billing(chen, lin_xue, day):
+        spec = chen.instrument_id("SPEC-01")
+        half, _ = chen.current_price(spec)
+        start, end = day.at(23, 20), day.at(0, 10, day_offset=1)
+        b = chen.book(spec, start, end)
+        assert b.status_code == 201, show(b)
+        w = lin_xue.add_waitlist(spec, start, end)
+        assert w.status_code == 201, show(w)
+        w_id = w.json()["id"]
+        assert chen.cancel_booking(b.json()["id"]).status_code in (200, 201)
+        _assert_offer_fields(_offered(lin_xue, w_id))
+        before = lin_xue.personal_balance()
+        accepted = lin_xue.accept_waitlist(w_id)
+        assert accepted.status_code == 201, show(accepted)
+        body = accepted.json()
+&gt;       total = assert_segments(body["bill_segments"], start, end, half)
+
+verifier\tests\test_c3_waitlist.py:456: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+segments = [{'amount_cents': 3600, 'end_at': '8240-07-10T00:00:00Z', 'half_hour_price_cents': 1200, 'half_units': 3, ...}, {'amount_cents': 2400, 'end_at': '8240-07-10T00:10:00Z', 'half_hour_price_cents': 1200, 'half_units': 2, ...}]
+start = datetime.datetime(8240, 7, 9, 23, 20, tzinfo=datetime.timezone.utc)
+end = datetime.datetime(8240, 7, 10, 0, 10, tzinfo=datetime.timezone.utc)
+half_hour_price_cents = 1200
+
+    def assert_segments(segments: Any, start: datetime, end: datetime, half_hour_price_cents: int) -&gt; int:
+        """Check every billing segment and return the expected total in cents."""
+        assert isinstance(segments, list), f"bill_segments must be a list, got {type(segments)!r}"
+        expected = expected_bill(start, end, half_hour_price_cents)
+        assert len(segments) == len(expected), (
+            f"expected {len(expected)} bill segments, got {len(segments)}: {segments!r}"
+        )
+        for idx, (got, exp) in enumerate(zip(segments, expected)):
+            assert isinstance(got, dict), f"segment {idx} is not an object: {got!r}"
+            assert parse_dt(got.get("start_at")) == exp["start_at"], (
+                f"segment {idx} start_at mismatch: {got!r} vs {exp['start_at']}"
+            )
+            assert parse_dt(got.get("end_at")) == exp["end_at"], (
+                f"segment {idx} end_at mismatch: {got!r} vs {exp['end_at']}"
+            )
+            for field in ("seconds", "half_units", "half_hour_price_cents", "amount_cents"):
+&gt;               assert got.get(field) == exp[field], (
+                    f"segment {idx} {field} mismatch: got {got.get(field)!r}, expected {exp[field]!r}: {got!r}"
+                )
+E               AssertionError: segment 0 half_units mismatch: got 3, expected 2: {'end_at': '8240-07-10T00:00:00Z', 'seconds': 2400, 'start_at': '8240-07-09T23:20:00Z', 'half_units': 3, 'amount_cents': 3600, 'half_hour_price_cents': 1200}
+
+verifier\_util.py:117: AssertionError</failure></testcase><testcase classname="tests.test_c3_waitlist" name="test_team_leader_waitlist_offer_when_balance_covers_current_price" time="0.811" /><testcase classname="tests.test_c3_waitlist" name="test_waitlist_acceptance_uses_price_version_at_accept_time" time="0.771"><failure message="AssertionError: segment 0 half_units mismatch: got 2, expected 1: {'end_at': '2918-07-28T10:30:00Z', 'seconds': 1800, 'start_at': '2918-07-28T10:00:00Z', 'half_units': 2, 'amount_cents': 222, 'half_hour_price_cents': 111}">admin = &lt;conftest.Actor object at 0x000001FA356FA0C0&gt;
+chen = &lt;conftest.Actor object at 0x000001FA356DD820&gt;
+lin_xue = &lt;conftest.Actor object at 0x000001FA356DC740&gt;
+day = &lt;conftest.Slot object at 0x000001FA356DF140&gt;
+
+    def test_waitlist_acceptance_uses_price_version_at_accept_time(admin, chen, lin_xue, day):
+        bal = admin.instrument_id("BAL-01")
+        p0, _ = admin.current_price(bal)
+        start, end = day.at(10, 0), day.at(10, 30)
+        b = chen.book(bal, start, end)
+        assert b.status_code == 201, show(b)
+        w = lin_xue.add_waitlist(bal, start, end)
+        assert w.status_code == 201, show(w)
+        w_id = w.json()["id"]
+        assert chen.cancel_booking(b.json()["id"]).status_code in (200, 201)
+        _assert_offer_fields(_offered(lin_xue, w_id))
+    
+        # Reprice after the offer was issued but before acceptance.
+        new_price = next(p for p in (111, 222, 333, 444, 555, 666, 2501, 3999, 12345) if p != p0)
+        priced = admin.post(f"/api/admin/instruments/{bal}/price", json={"half_hour_price_cents": new_price})
+        assert priced.status_code == 201, show(priced)
+        version = priced.json()
+    
+        before = lin_xue.personal_balance()
+        accepted = lin_xue.accept_waitlist(w_id)
+        assert accepted.status_code == 201, show(accepted)
+        body = accepted.json()
+&gt;       total = assert_segments(body["bill_segments"], start, end, new_price)
+
+verifier\tests\test_c3_waitlist.py:511: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+segments = [{'amount_cents': 222, 'end_at': '2918-07-28T10:30:00Z', 'half_hour_price_cents': 111, 'half_units': 2, ...}]
+start = datetime.datetime(2918, 7, 28, 10, 0, tzinfo=datetime.timezone.utc)
+end = datetime.datetime(2918, 7, 28, 10, 30, tzinfo=datetime.timezone.utc)
+half_hour_price_cents = 111
+
+    def assert_segments(segments: Any, start: datetime, end: datetime, half_hour_price_cents: int) -&gt; int:
+        """Check every billing segment and return the expected total in cents."""
+        assert isinstance(segments, list), f"bill_segments must be a list, got {type(segments)!r}"
+        expected = expected_bill(start, end, half_hour_price_cents)
+        assert len(segments) == len(expected), (
+            f"expected {len(expected)} bill segments, got {len(segments)}: {segments!r}"
+        )
+        for idx, (got, exp) in enumerate(zip(segments, expected)):
+            assert isinstance(got, dict), f"segment {idx} is not an object: {got!r}"
+            assert parse_dt(got.get("start_at")) == exp["start_at"], (
+                f"segment {idx} start_at mismatch: {got!r} vs {exp['start_at']}"
+            )
+            assert parse_dt(got.get("end_at")) == exp["end_at"], (
+                f"segment {idx} end_at mismatch: {got!r} vs {exp['end_at']}"
+            )
+            for field in ("seconds", "half_units", "half_hour_price_cents", "amount_cents"):
+&gt;               assert got.get(field) == exp[field], (
+                    f"segment {idx} {field} mismatch: got {got.get(field)!r}, expected {exp[field]!r}: {got!r}"
+                )
+E               AssertionError: segment 0 half_units mismatch: got 2, expected 1: {'end_at': '2918-07-28T10:30:00Z', 'seconds': 1800, 'start_at': '2918-07-28T10:00:00Z', 'half_units': 2, 'amount_cents': 222, 'half_hour_price_cents': 111}
+
+verifier\_util.py:117: AssertionError</failure></testcase><testcase classname="tests.test_c3_waitlist" name="test_accept_insufficient_funds_keeps_entry_offered" time="0.521"><failure message="AssertionError: POST http://win-csk7pm8r800:51268/api/bookings -&gt; 402: {&quot;detail&quot;:{&quot;code&quot;:&quot;insufficient_funds&quot;,&quot;message&quot;:&quot;账户余额不足&quot;}}&#10;assert 402 == 201&#10; +  where 402 = &lt;Response [402 Payment Required]&gt;.status_code">admin = &lt;conftest.Actor object at 0x000001FA356F84A0&gt;
+prof_zhao = &lt;conftest.Actor object at 0x000001FA356FBF80&gt;
+chen = &lt;conftest.Actor object at 0x000001FA356F9D00&gt;
+long_day = &lt;conftest.Slot object at 0x000001FA35C05460&gt;
+day = &lt;conftest.Slot object at 0x000001FA35C07500&gt;
+
+    def test_accept_insufficient_funds_keeps_entry_offered(admin, prof_zhao, chen, long_day, day):
+        """Drain team 2 so the accept (not the dispatch) fails with 402.
+    
+        Dispatch eligibility checks the balance at offer time (&gt;= cost); a later
+        spend makes acceptance underfunded. The entry must stay offered.
+        """
+        mic = admin.instrument_id("MIC-01")
+        spec = admin.instrument_id("SPEC-01")
+        w_start, w_end = day.at(10, 0), day.at(10, 30)
+        cost = admin.quote(mic, w_start, w_end).json()["total_cents"]
+        spec_half, _ = admin.current_price(spec)
+        assert cost &gt; 0 and spec_half &gt; 0
+    
+        balance = prof_zhao.team_balance()
+        if balance &lt; cost:
+            top = prof_zhao.topup(cost - balance)
+            assert top.status_code in (200, 201), show(top)
+            balance = prof_zhao.team_balance()
+        assert balance &gt;= cost
+    
+        # Spend whole SPEC half-hour units while keeping at least cost cents.
+        units = (balance - cost) // spec_half
+        drain_start = long_day.at(6, 0)
+        if units:
+            drain = prof_zhao.book(
+                spec, drain_start, drain_start + timedelta(minutes=30 * units), account="team"
+            )
+&gt;           assert drain.status_code == 201, show(drain)
+E           AssertionError: POST http://win-csk7pm8r800:51268/api/bookings -&gt; 402: {"detail":{"code":"insufficient_funds","message":"账户余额不足"}}
+E           assert 402 == 201
+E            +  where 402 = &lt;Response [402 Payment Required]&gt;.status_code
+
+verifier\tests\test_c3_waitlist.py:546: AssertionError</failure></testcase><testcase classname="tests.test_c3_waitlist" name="test_offer_expiry_direct_accept_get_and_delete" time="10.122" /><testcase classname="tests.test_c4_pricing" name="test_price_versions_seed_migration_and_public_history" time="0.508" /><testcase classname="tests.test_c4_pricing" name="test_admin_price_change_permissions_validation_and_versioning" time="0.809" /><testcase classname="tests.test_c4_pricing" name="test_quote_public_billing_edges_and_no_side_checks" time="0.395"><failure message="AssertionError: segment 0 half_units mismatch: got 2, expected 1: {'start_at': '4452-08-28T10:00:00Z', 'end_at': '4452-08-28T10:30:00Z', 'seconds': 1800, 'half_units': 2, 'half_hour_price_cents': 1200, 'amount_cents': 2400}">admin = &lt;conftest.Actor object at 0x000001FA356CF770&gt;
+chen = &lt;conftest.Actor object at 0x000001FA35BB27B0&gt;
+anon = &lt;conftest.Actor object at 0x000001FA357FE840&gt;
+day = &lt;conftest.Slot object at 0x000001FA35707380&gt;
+
+    def test_quote_public_billing_edges_and_no_side_checks(admin, chen, anon, day):
+        spec = admin.instrument_id("SPEC-01")
+        half = _latest(admin, spec)["half_hour_price_cents"]
+        version_no = _latest(admin, spec)["version_no"]
+        cases = [
+            (day.at(10, 0), day.at(10, 30), 1),                 # exactly one half hour
+            (day.at(10, 0), day.at(11, 0), 2),                  # exact multiple, no extra unit
+            (day.at(10, 0), day.at(11, 0, 1), 3),               # one second beyond -&gt; extra unit
+            (day.at(10, 0), day.at(10, 0, 1), 1),               # one second -&gt; one unit
+            (day.at(23, 20), day.at(0, 10, day_offset=1), 3),   # TASK example 23:20-00:10
+            (day.at(23, 45), day.at(0, 15, day_offset=1), 2),   # TASK example 23:45-00:15
+            (day.at(23, 0), day.at(1, 0, day_offset=2), 52),    # 2h + 24h + 2h = 4+48+4 units
+        ]
+        for start, end, units in cases:
+            resp = anon.quote(spec, start, end)
+            assert resp.status_code == 200, show(resp)
+            body = resp.json()
+            assert set(["total_cents", "bill_segments", "price_version"]) &lt;= set(body)
+&gt;           total = assert_segments(body["bill_segments"], start, end, half)
+
+verifier\tests\test_c4_pricing.py:119: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+segments = [{'amount_cents': 2400, 'end_at': '4452-08-28T10:30:00Z', 'half_hour_price_cents': 1200, 'half_units': 2, ...}]
+start = datetime.datetime(4452, 8, 28, 10, 0, tzinfo=datetime.timezone.utc)
+end = datetime.datetime(4452, 8, 28, 10, 30, tzinfo=datetime.timezone.utc)
+half_hour_price_cents = 1200
+
+    def assert_segments(segments: Any, start: datetime, end: datetime, half_hour_price_cents: int) -&gt; int:
+        """Check every billing segment and return the expected total in cents."""
+        assert isinstance(segments, list), f"bill_segments must be a list, got {type(segments)!r}"
+        expected = expected_bill(start, end, half_hour_price_cents)
+        assert len(segments) == len(expected), (
+            f"expected {len(expected)} bill segments, got {len(segments)}: {segments!r}"
+        )
+        for idx, (got, exp) in enumerate(zip(segments, expected)):
+            assert isinstance(got, dict), f"segment {idx} is not an object: {got!r}"
+            assert parse_dt(got.get("start_at")) == exp["start_at"], (
+                f"segment {idx} start_at mismatch: {got!r} vs {exp['start_at']}"
+            )
+            assert parse_dt(got.get("end_at")) == exp["end_at"], (
+                f"segment {idx} end_at mismatch: {got!r} vs {exp['end_at']}"
+            )
+            for field in ("seconds", "half_units", "half_hour_price_cents", "amount_cents"):
+&gt;               assert got.get(field) == exp[field], (
+                    f"segment {idx} {field} mismatch: got {got.get(field)!r}, expected {exp[field]!r}: {got!r}"
+                )
+E               AssertionError: segment 0 half_units mismatch: got 2, expected 1: {'start_at': '4452-08-28T10:00:00Z', 'end_at': '4452-08-28T10:30:00Z', 'seconds': 1800, 'half_units': 2, 'half_hour_price_cents': 1200, 'amount_cents': 2400}
+
+verifier\_util.py:117: AssertionError</failure></testcase><testcase classname="tests.test_c4_pricing" name="test_booking_bill_fields_personal_team_and_rotor" time="0.691"><failure message="AssertionError: segment 0 half_units mismatch: got 3, expected 2: {'end_at': '5535-08-23T00:00:00Z', 'seconds': 2400, 'start_at': '5535-08-22T23:20:00Z', 'half_units': 3, 'amount_cents': 3600, 'half_hour_price_cents': 1200}">admin = &lt;conftest.Actor object at 0x000001FA356B0F20&gt;
+prof_lin = &lt;conftest.Actor object at 0x000001FA35BB39E0&gt;
+chen = &lt;conftest.Actor object at 0x000001FA35C05220&gt;
+lin_xue = &lt;conftest.Actor object at 0x000001FA356DE2A0&gt;
+day = &lt;conftest.Slot object at 0x000001FA3573CA70&gt;
+
+    def test_booking_bill_fields_personal_team_and_rotor(admin, prof_lin, chen, lin_xue, day):
+        spec = admin.instrument_id("SPEC-01")
+        cent1 = admin.instrument_id("CENT-01")
+        rotor = chen.rotor_ids(cent1)[0]
+        spec_half = _latest(admin, spec)["half_hour_price_cents"]
+        cent_half = _latest(admin, cent1)["half_hour_price_cents"]
+    
+        # Personal, cross-midnight: 23:20 -&gt; 00:10 = 2 units + 1 unit = 3 units.
+        start, end = day.at(23, 20), day.at(0, 10, day_offset=1)
+        before = lin_xue.personal_balance()
+        resp = lin_xue.book(spec, start, end, account="personal")
+        assert resp.status_code == 201, show(resp)
+        body = resp.json()
+        for field in (
+            "price_cents", "total_cents", "charged_cents", "billing_account", "team_id",
+            "rotor_ids", "price_version", "bill_segments",
+        ):
+            assert field in body, f"booking response missing {field}: {body!r}"
+&gt;       total = assert_segments(body["bill_segments"], start, end, spec_half)
+
+verifier\tests\test_c4_pricing.py:179: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+segments = [{'amount_cents': 3600, 'end_at': '5535-08-23T00:00:00Z', 'half_hour_price_cents': 1200, 'half_units': 3, ...}, {'amount_cents': 2400, 'end_at': '5535-08-23T00:10:00Z', 'half_hour_price_cents': 1200, 'half_units': 2, ...}]
+start = datetime.datetime(5535, 8, 22, 23, 20, tzinfo=datetime.timezone.utc)
+end = datetime.datetime(5535, 8, 23, 0, 10, tzinfo=datetime.timezone.utc)
+half_hour_price_cents = 1200
+
+    def assert_segments(segments: Any, start: datetime, end: datetime, half_hour_price_cents: int) -&gt; int:
+        """Check every billing segment and return the expected total in cents."""
+        assert isinstance(segments, list), f"bill_segments must be a list, got {type(segments)!r}"
+        expected = expected_bill(start, end, half_hour_price_cents)
+        assert len(segments) == len(expected), (
+            f"expected {len(expected)} bill segments, got {len(segments)}: {segments!r}"
+        )
+        for idx, (got, exp) in enumerate(zip(segments, expected)):
+            assert isinstance(got, dict), f"segment {idx} is not an object: {got!r}"
+            assert parse_dt(got.get("start_at")) == exp["start_at"], (
+                f"segment {idx} start_at mismatch: {got!r} vs {exp['start_at']}"
+            )
+            assert parse_dt(got.get("end_at")) == exp["end_at"], (
+                f"segment {idx} end_at mismatch: {got!r} vs {exp['end_at']}"
+            )
+            for field in ("seconds", "half_units", "half_hour_price_cents", "amount_cents"):
+&gt;               assert got.get(field) == exp[field], (
+                    f"segment {idx} {field} mismatch: got {got.get(field)!r}, expected {exp[field]!r}: {got!r}"
+                )
+E               AssertionError: segment 0 half_units mismatch: got 3, expected 2: {'end_at': '5535-08-23T00:00:00Z', 'seconds': 2400, 'start_at': '5535-08-22T23:20:00Z', 'half_units': 3, 'amount_cents': 3600, 'half_hour_price_cents': 1200}
+
+verifier\_util.py:117: AssertionError</failure></testcase><testcase classname="tests.test_c4_pricing" name="test_price_version_frozen_at_creation_and_refund_at_original_price" time="0.392"><failure message="assert (222 == 111)">admin = &lt;conftest.Actor object at 0x000001FA35BD60C0&gt;
+lin_xue = &lt;conftest.Actor object at 0x000001FA35BD4050&gt;
+day = &lt;conftest.Slot object at 0x000001FA35BD5700&gt;
+
+    def test_price_version_frozen_at_creation_and_refund_at_original_price(admin, lin_xue, day):
+        bal = admin.instrument_id("BAL-01")
+        p0 = _latest(admin, bal)["half_hour_price_cents"]
+        p1 = _pick(p0)
+        p2 = _pick(p1, p0)
+        p3 = _pick(p2, p0, p1)
+    
+        r1 = _set_price(admin, bal, p1)
+        assert r1.status_code == 201, show(r1)
+        v1 = r1.json()
+        b1_resp = lin_xue.book(bal, day.at(10, 0), day.at(10, 30))
+        assert b1_resp.status_code == 201, show(b1_resp)
+        b1 = b1_resp.json()
+&gt;       assert b1["total_cents"] == p1 and b1["price_version"]["version_no"] == v1["version_no"]
+E       assert (222 == 111)
+
+verifier\tests\test_c4_pricing.py:233: AssertionError</failure></testcase><testcase classname="tests.test_c4_pricing" name="test_team_refund_is_original_price_to_team_account" time="0.484"><failure message="assert 222 == 111">admin = &lt;conftest.Actor object at 0x000001FA3580E5D0&gt;
+prof_lin = &lt;conftest.Actor object at 0x000001FA3565C980&gt;
+day = &lt;conftest.Slot object at 0x000001FA35684770&gt;
+
+    def test_team_refund_is_original_price_to_team_account(admin, prof_lin, day):
+        bal = admin.instrument_id("BAL-01")
+        p = _latest(admin, bal)["half_hour_price_cents"]
+        team_before, personal_before = prof_lin.team_balance(), prof_lin.personal_balance()
+        booked = prof_lin.book(bal, day.at(10, 0), day.at(10, 30), account="team")
+        assert booked.status_code == 201, show(booked)
+        booking = booked.json()
+&gt;       assert booking["charged_cents"] == p
+E       assert 222 == 111
+
+verifier\tests\test_c4_pricing.py:306: AssertionError</failure></testcase><testcase classname="tests.test_c4_pricing" name="test_cancel_refunds_only_its_own_order" time="0.707"><failure message="assert 2400 == 1200">admin = &lt;conftest.Actor object at 0x000001FA3565C590&gt;
+prof_zhao = &lt;conftest.Actor object at 0x000001FA3580D850&gt;
+wang = &lt;conftest.Actor object at 0x000001FA3580CB30&gt;
+day = &lt;conftest.Slot object at 0x000001FA35687380&gt;
+
+    def test_cancel_refunds_only_its_own_order(admin, prof_zhao, wang, day):
+        spec = admin.instrument_id("SPEC-01")
+        half = _latest(admin, spec)["half_hour_price_cents"]
+        b1 = prof_zhao.book(spec, day.at(10, 0), day.at(10, 30))
+        b2 = prof_zhao.book(spec, day.at(10, 30), day.at(11, 0))
+        assert b1.status_code == 201 and b2.status_code == 201
+        b1, b2 = b1.json(), b2.json()
+        initial = prof_zhao.personal_balance()
+    
+        c1 = prof_zhao.cancel_booking(b1["id"])
+        assert c1.status_code in (200, 201), show(c1)
+&gt;       assert c1.json()["refunded_cents"] == half
+E       assert 2400 == 1200
+
+verifier\tests\test_c4_pricing.py:333: AssertionError</failure></testcase><testcase classname="tests.test_c4_pricing" name="test_instrument_price_filter_uses_current_half_hour_price" time="1.031" /><testcase classname="tests.test_concurrency" name="test_concurrency_32_same_instrument_one_winner" time="2.542"><failure message="assert (2400 == 1200)">admin = &lt;conftest.Actor object at 0x000001FA356879E0&gt;
+chen = &lt;conftest.Actor object at 0x000001FA35BB11C0&gt;
+wang = &lt;conftest.Actor object at 0x000001FA357FF5C0&gt;
+day = &lt;conftest.Slot object at 0x000001FA35707380&gt;
+
+    def test_concurrency_32_same_instrument_one_winner(admin, chen, wang, day):
+        spec = admin.instrument_id("SPEC-01")
+        half, _ = chen.current_price(spec)
+        start, end = day.at(14, 0), day.at(14, 30)
+        # Two different payers (chen.yu and wang.fang) are used deliberately: a
+        # single payer row lock would serialise all writes and mask an app-layer
+        # check-then-insert race. With distinct payers the 32 attempts only meet
+        # on the shared instrument, which is exactly what the database must guard.
+        before = chen.personal_balance() + wang.personal_balance()
+        actors = [chen if index % 2 == 0 else wang for index in range(32)]
+        clones = [actor.clone() for actor in actors]
+        # Warm the server connection pool before the burst so all requests are
+        # truly in flight together; otherwise pool growth alone can hide a race.
+        warm = _parallel(clones, lambda index: clones[index].get("/api/me").status_code)
+        assert warm == [200] * 32
+    
+        def attempt(index: int):
+            resp = clones[index].book(spec, start, end)
+            try:
+                body = resp.json()
+            except Exception:
+                body = None
+            return resp.status_code, body
+    
+        results = _parallel(clones, attempt)
+        codes = [status for status, _ in results]
+        assert not [c for c in codes if c &gt;= 500], f"5xx under concurrency: {codes}"
+        winners = [(index, body) for index, (status, body) in enumerate(results) if status == 201]
+        conflicts = [(status, body) for status, body in results if status == 409]
+        assert len(winners) == 1, f"exactly one booking must win, got statuses {codes}"
+        assert len(conflicts) == 31, f"all other attempts must be 409, got statuses {codes}"
+        for status, body in conflicts:
+            assert isinstance(body, dict) and isinstance(body.get("detail"), dict), body
+            assert body["detail"]["code"] == "resource_conflict", body
+    
+        _, winner = winners[0]
+&gt;       assert winner["price_cents"] == half and winner["charged_cents"] == half
+E       assert (2400 == 1200)
+
+verifier\tests\test_concurrency.py:70: AssertionError</failure></testcase><testcase classname="tests.test_concurrency" name="test_concurrency_32_shared_rotor_one_winner" time="2.592" /><testcase classname="tests.test_concurrency" name="test_concurrency_32_waitlist_accept_one_winner" time="2.485" /><testcase classname="tests.test_legacy" name="test_health_login_logout_and_me" time="0.442" /><testcase classname="tests.test_legacy" name="test_anonymous_cannot_use_booking_or_admin_endpoints" time="0.047" /><testcase classname="tests.test_legacy" name="test_instrument_list_category_price_filters_and_detail" time="1.192" /><testcase classname="tests.test_legacy" name="test_personal_booking_price_deduction_visibility_and_cancel" time="0.590"><failure message="assert 6000 == 4800">admin = &lt;conftest.Actor object at 0x000001FA356CC620&gt;
+chen = &lt;conftest.Actor object at 0x000001FA35B52A80&gt;
+wang = &lt;conftest.Actor object at 0x000001FA35B52180&gt;
+day = &lt;conftest.Slot object at 0x000001FA35BD51F0&gt;
+
+    def test_personal_booking_price_deduction_visibility_and_cancel(admin, chen, wang, day):
+        spec_id = chen.instrument_id("SPEC-01")
+        start, end = day.at(10, 0), day.at(12, 0)  # 2 whole hours: 4800 old and new
+        before = chen.personal_balance()
+    
+        resp = chen.book(spec_id, start, end)
+        assert resp.status_code == 201, show(resp)
+        booking = resp.json()
+        booking_id = booking["id"]
+        assert isinstance(booking_id, int)
+        assert booking["status"] == "active"
+        assert booking["instrument_id"] == spec_id
+&gt;       assert booking["price_cents"] == 4800
+E       assert 6000 == 4800
+
+verifier\tests\test_legacy.py:175: AssertionError</failure></testcase><testcase classname="tests.test_legacy" name="test_booking_list_order_and_isolation" time="1.104" /><testcase classname="tests.test_legacy" name="test_personal_booking_validation_conflict_and_half_open_boundaries" time="1.468" /><testcase classname="tests.test_legacy" name="test_admin_maintenance_legacy_flow" time="1.032" /><testcase classname="tests.test_ui" name="test_ui_login_category_filter_and_package_booking_bill" time="0.001"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:193: browser checks run only when LABSLOT_UI=1</skipped></testcase><testcase classname="tests.test_ui" name="test_ui_team_leader_authorization_topup_and_member_readonly" time="0.001"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:320: browser checks run only when LABSLOT_UI=1</skipped></testcase><testcase classname="tests.test_ui" name="test_ui_waitlist_countdown_accept_cancel_and_error_message" time="0.001"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:429: browser checks run only when LABSLOT_UI=1</skipped></testcase><testcase classname="tests.test_ui" name="test_ui_waitlist_offer_expires_and_hides_valid_offer" time="0.001"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:561: browser checks run only when LABSLOT_UI=1</skipped></testcase><testcase classname="tests.test_ui" name="test_ui_responsive_no_horizontal_scroll_and_tab_reachability" time="0.003"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:615: browser checks run only when LABSLOT_UI=1</skipped></testcase></testsuite></testsuites>

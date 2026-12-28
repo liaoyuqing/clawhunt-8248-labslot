@@ -1,0 +1,54 @@
+....................................F.........sssss                      [100%]
+================================== FAILURES ===================================
+_______________ test_concurrency_32_same_instrument_one_winner ________________
+
+admin = <conftest.Actor object at 0x00000226039E56D0>
+chen = <conftest.Actor object at 0x0000022603EAE180>
+wang = <conftest.Actor object at 0x000002260394E3C0>
+day = <conftest.Slot object at 0x000002260394C350>
+
+    def test_concurrency_32_same_instrument_one_winner(admin, chen, wang, day):
+        spec = admin.instrument_id("SPEC-01")
+        half, _ = chen.current_price(spec)
+        start, end = day.at(14, 0), day.at(14, 30)
+        # Two different payers (chen.yu and wang.fang) are used deliberately: a
+        # single payer row lock would serialise all writes and mask an app-layer
+        # check-then-insert race. With distinct payers the 32 attempts only meet
+        # on the shared instrument, which is exactly what the database must guard.
+        before = chen.personal_balance() + wang.personal_balance()
+        actors = [chen if index % 2 == 0 else wang for index in range(32)]
+        clones = [actor.clone() for actor in actors]
+        # Warm the server connection pool before the burst so all requests are
+        # truly in flight together; otherwise pool growth alone can hide a race.
+        warm = _parallel(clones, lambda index: clones[index].get("/api/me").status_code)
+        assert warm == [200] * 32
+    
+        def attempt(index: int):
+            resp = clones[index].book(spec, start, end)
+            try:
+                body = resp.json()
+            except Exception:
+                body = None
+            return resp.status_code, body
+    
+        results = _parallel(clones, attempt)
+        codes = [status for status, _ in results]
+        assert not [c for c in codes if c >= 500], f"5xx under concurrency: {codes}"
+        winners = [(index, body) for index, (status, body) in enumerate(results) if status == 201]
+        conflicts = [(status, body) for status, body in results if status == 409]
+>       assert len(winners) == 1, f"exactly one booking must win, got statuses {codes}"
+E       AssertionError: exactly one booking must win, got statuses [409, 409, 201, 409, 409, 409, 409, 201, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409, 409]
+E       assert 2 == 1
+E        +  where 2 = len([(2, {'bill_segments': [{'amount_cents': 1200, 'end_at': '6607-01-31T14:30:00Z', 'half_hour_price_cents': 1200, 'half_...ents': 1200, 'half_units': 1, ...}], 'billing_account': 'personal', 'cancelled_at': None, 'charged_cents': 1200, ...})])
+
+verifier\tests\test_concurrency.py:63: AssertionError
+- generated xml file: <work>\repo\docs\evidence\ac4\junit_m2_app_layer_conflict.xml -
+=========================== short test summary info ===========================
+SKIPPED [1] verifier\tests\test_ui.py:193: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:320: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:429: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:561: browser checks run only when LABSLOT_UI=1
+SKIPPED [1] verifier\tests\test_ui.py:615: browser checks run only when LABSLOT_UI=1
+FAILED verifier\tests\test_concurrency.py::test_concurrency_32_same_instrument_one_winner
+1 failed, 45 passed, 5 skipped in 55.25s
+[run_variant] variant=m2_app_layer_conflict exit=1

@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="4" skipped="5" tests="51" time="59.903" timestamp="2026-12-29T01:09:22.829274+08:00" hostname="WIN-CSK7PM8R800"><testcase classname="tests.test_c1_team" name="test_team_account_visibility_and_no_team" time="1.341" /><testcase classname="tests.test_c1_team" name="test_authorization_crud_visibility_and_revocation" time="1.334" /><testcase classname="tests.test_c1_team" name="test_authorization_is_judged_at_booking_start_not_creation" time="0.691"><failure message="AssertionError: POST http://win-csk7pm8r800:53863/api/bookings -&gt; 403: {&quot;detail&quot;:{&quot;code&quot;:&quot;not_authorized&quot;,&quot;message&quot;:&quot;在预约开始时刻没有有效的课题组授权&quot;}}&#10;assert 403 == 201&#10; +  where 403 = &lt;Response [403 Forbidden]&gt;.status_code">prof_lin = &lt;conftest.Actor object at 0x0000014505698DD0&gt;
+chen = &lt;conftest.Actor object at 0x000001450562B770&gt;
+wang = &lt;conftest.Actor object at 0x0000014505941340&gt;
+day = &lt;conftest.Slot object at 0x000001450594DC10&gt;
+
+    def test_authorization_is_judged_at_booking_start_not_creation(prof_lin, chen, wang, day):
+        bal_id = chen.instrument_id("BAL-01")
+        half_price, _ = chen.current_price(bal_id)
+        team1 = chen.team_id()
+        team_before = chen.team_balance()
+        personal_before = chen.personal_balance()
+    
+        auth_from, auth_until = day.at(10, 0), day.at(12, 0)
+        created = prof_lin.authorize(chen.id, auth_from, auth_until)
+        assert created.status_code == 201, show(created)
+    
+        # Start before authorized_from -&gt; not authorised at the start.
+        r = chen.book(bal_id, day.at(9, 0), day.at(9, 30), account="team")
+        expect_error(r, 403, "not_authorized")
+        assert chen.team_balance() == team_before
+    
+        # Start exactly at authorized_from (inclusive) -&gt; team booking succeeds.
+        r = chen.book(bal_id, day.at(10, 0), day.at(10, 30), account="team")
+&gt;       assert r.status_code == 201, show(r)
+E       AssertionError: POST http://win-csk7pm8r800:53863/api/bookings -&gt; 403: {"detail":{"code":"not_authorized","message":"在预约开始时刻没有有效的课题组授权"}}
+E       assert 403 == 201
+E        +  where 403 = &lt;Response [403 Forbidden]&gt;.status_code
+
+verifier\tests\test_c1_team.py:110: AssertionError</failure></testcase><testcase classname="tests.test_c1_team" name="test_authorization_expired_at_creation_but_valid_at_past_start" time="0.423"><failure message="AssertionError: POST http://win-csk7pm8r800:53863/api/bookings -&gt; 403: {&quot;detail&quot;:{&quot;code&quot;:&quot;not_authorized&quot;,&quot;message&quot;:&quot;在预约开始时刻没有有效的课题组授权&quot;}}&#10;assert 403 == 201&#10; +  where 403 = &lt;Response [403 Forbidden]&gt;.status_code">prof_lin = &lt;conftest.Actor object at 0x000001450594CA70&gt;
+chen = &lt;conftest.Actor object at 0x000001450594F230&gt;
+
+    def test_authorization_expired_at_creation_but_valid_at_past_start(prof_lin, chen):
+        bal_id = chen.instrument_id("BAL-01")
+        team1 = chen.team_id()
+        # The authorisation window lies in 2015: at "now" it is long expired, but at
+        # the booking start it was valid. C1 says only the booking start matters.
+        frm = datetime(2015, 6, 15, 10, 0, tzinfo=UTC)
+        until = datetime(2015, 6, 15, 12, 0, tzinfo=UTC)
+        created = prof_lin.authorize(chen.id, frm, until)
+        assert created.status_code == 201, show(created)
+        before = chen.team_balance()
+        r = chen.book(bal_id, frm + timedelta(minutes=30), frm + timedelta(hours=1), account="team")
+&gt;       assert r.status_code == 201, show(r)
+E       AssertionError: POST http://win-csk7pm8r800:53863/api/bookings -&gt; 403: {"detail":{"code":"not_authorized","message":"在预约开始时刻没有有效的课题组授权"}}
+E       assert 403 == 201
+E        +  where 403 = &lt;Response [403 Forbidden]&gt;.status_code
+
+verifier\tests\test_c1_team.py:159: AssertionError</failure></testcase><testcase classname="tests.test_c1_team" name="test_revoked_authorization_denies_team_booking" time="0.551" /><testcase classname="tests.test_c1_team" name="test_team_booking_validation_and_identity_spoofing" time="1.737" /><testcase classname="tests.test_c1_team" name="test_team_insufficient_funds_returns_402_without_booking_or_hold" time="0.964" /><testcase classname="tests.test_c1_team" name="test_topup_leader_only_validation_and_balance" time="0.979" /><testcase classname="tests.test_c2_package" name="test_cross_day_and_multi_day_bookings_are_allowed" time="0.504" /><testcase classname="tests.test_c2_package" name="test_required_rotor_set_must_match_exactly" time="1.916" /><testcase classname="tests.test_c2_package" name="test_half_open_adjacency_and_overlap_conflicts" time="1.180" /><testcase classname="tests.test_c2_package" name="test_shared_required_rotor_conflicts_across_instruments" time="1.168" /><testcase classname="tests.test_c2_package" name="test_failed_package_is_atomic_no_hold_no_charge" time="1.872" /><testcase classname="tests.test_c2_package" name="test_maintenance_on_rotor_and_instrument" time="1.249" /><testcase classname="tests.test_c2_package" name="test_availability_filter_checks_instrument_and_all_rotors" time="0.921" /><testcase classname="tests.test_c3_waitlist" name="test_waitlist_create_shape_validation_and_no_free_slot_needed" time="2.304" /><testcase classname="tests.test_c3_waitlist" name="test_waitlist_list_is_own_only_and_ordered" time="1.039" /><testcase classname="tests.test_c3_waitlist" name="test_cancel_booking_offers_first_created_overlapping_waiting_entry" time="1.859" /><testcase classname="tests.test_c3_waitlist" name="test_offer_accept_creates_booking_once_and_blocks_repeat" time="1.193" /><testcase classname="tests.test_c3_waitlist" name="test_offer_reserves_rotor_and_accepts_on_team_account" time="0.957"><failure message="AssertionError: POST http://win-csk7pm8r800:53863/api/waitlist -&gt; 403: {&quot;detail&quot;:{&quot;code&quot;:&quot;not_authorized&quot;,&quot;message&quot;:&quot;在预约开始时刻没有有效的课题组授权&quot;}}&#10;assert 403 == 201&#10; +  where 403 = &lt;Response [403 Forbidden]&gt;.status_code">admin = &lt;conftest.Actor object at 0x000001450562B350&gt;
+prof_lin = &lt;conftest.Actor object at 0x000001450594E690&gt;
+chen = &lt;conftest.Actor object at 0x0000014505630410&gt;
+wang = &lt;conftest.Actor object at 0x0000014505631C10&gt;
+prof_zhao = &lt;conftest.Actor object at 0x000001450588EFC0&gt;
+day = &lt;conftest.Slot object at 0x00000145058243E0&gt;
+
+    def test_offer_reserves_rotor_and_accepts_on_team_account(
+        admin, prof_lin, chen, wang, prof_zhao, day
+    ):
+        cent1 = admin.instrument_id("CENT-01")
+        cent2 = admin.instrument_id("CENT-02")
+        spec = admin.instrument_id("SPEC-01")
+        rotor = chen.rotor_ids(cent1)[0]
+        half, _ = chen.current_price(cent1)
+        start, end = day.at(16, 0), day.at(17, 0)
+        team1 = prof_lin.team_id()
+    
+        r = chen.book(cent1, start, end, rotor_ids=[rotor])
+        assert r.status_code == 201, show(r)
+        auth = prof_lin.authorize(wang.id, day.at(15, 0), day.at(17, 30))
+        assert auth.status_code == 201, show(auth)
+        w = wang.add_waitlist(cent1, start, end, account="team", rotor_ids=[rotor])
+&gt;       assert w.status_code == 201, show(w)
+E       AssertionError: POST http://win-csk7pm8r800:53863/api/waitlist -&gt; 403: {"detail":{"code":"not_authorized","message":"在预约开始时刻没有有效的课题组授权"}}
+E       assert 403 == 201
+E        +  where 403 = &lt;Response [403 Forbidden]&gt;.status_code
+
+verifier\tests\test_c3_waitlist.py:306: AssertionError</failure></testcase><testcase classname="tests.test_c3_waitlist" name="test_offer_skips_revoked_authorization_and_insufficient_balance" time="1.194"><failure message="AssertionError: POST http://win-csk7pm8r800:53863/api/waitlist -&gt; 403: {&quot;detail&quot;:{&quot;code&quot;:&quot;not_authorized&quot;,&quot;message&quot;:&quot;在预约开始时刻没有有效的课题组授权&quot;}}&#10;assert 403 == 201&#10; +  where 403 = &lt;Response [403 Forbidden]&gt;.status_code">prof_lin = &lt;conftest.Actor object at 0x00000145058156D0&gt;
+prof_qian = &lt;conftest.Actor object at 0x0000014505827500&gt;
+chen = &lt;conftest.Actor object at 0x0000014505825250&gt;
+wang = &lt;conftest.Actor object at 0x0000014505801070&gt;
+lin_xue = &lt;conftest.Actor object at 0x0000014505801850&gt;
+prof_zhao = &lt;conftest.Actor object at 0x000001450562B710&gt;
+day = &lt;conftest.Slot object at 0x000001450581EAB0&gt;
+
+    def test_offer_skips_revoked_authorization_and_insufficient_balance(
+        prof_lin, prof_qian, chen, wang, lin_xue, prof_zhao, day
+    ):
+        spec = chen.instrument_id("SPEC-01")
+        half, _ = chen.current_price(spec)
+        r = chen.book(spec, day.at(10, 0), day.at(11, 0))
+        assert r.status_code == 201, show(r)
+        booking_id = r.json()["id"]
+    
+        auth = prof_lin.authorize(wang.id, day.at(9, 0), day.at(12, 0))
+        assert auth.status_code == 201, show(auth)
+        wang_w = wang.add_waitlist(spec, day.at(10, 15), day.at(10, 45), account="team")
+&gt;       assert wang_w.status_code == 201, show(wang_w)
+E       AssertionError: POST http://win-csk7pm8r800:53863/api/waitlist -&gt; 403: {"detail":{"code":"not_authorized","message":"在预约开始时刻没有有效的课题组授权"}}
+E       assert 403 == 201
+E        +  where 403 = &lt;Response [403 Forbidden]&gt;.status_code
+
+verifier\tests\test_c3_waitlist.py:357: AssertionError</failure></testcase><testcase classname="tests.test_c3_waitlist" name="test_offer_skips_entries_whose_window_is_still_occupied" time="0.977" /><testcase classname="tests.test_c3_waitlist" name="test_cancel_or_delete_offered_releases_hold_and_dispatches_next" time="1.410" /><testcase classname="tests.test_c3_waitlist" name="test_waitlist_cross_midnight_offer_accept_billing" time="0.737" /><testcase classname="tests.test_c3_waitlist" name="test_team_leader_waitlist_offer_when_balance_covers_current_price" time="0.925" /><testcase classname="tests.test_c3_waitlist" name="test_waitlist_acceptance_uses_price_version_at_accept_time" time="0.799" /><testcase classname="tests.test_c3_waitlist" name="test_accept_insufficient_funds_keeps_entry_offered" time="1.198" /><testcase classname="tests.test_c3_waitlist" name="test_offer_expiry_direct_accept_get_and_delete" time="8.960" /><testcase classname="tests.test_c4_pricing" name="test_price_versions_seed_migration_and_public_history" time="0.308" /><testcase classname="tests.test_c4_pricing" name="test_admin_price_change_permissions_validation_and_versioning" time="0.606" /><testcase classname="tests.test_c4_pricing" name="test_quote_public_billing_edges_and_no_side_checks" time="0.561" /><testcase classname="tests.test_c4_pricing" name="test_booking_bill_fields_personal_team_and_rotor" time="1.077" /><testcase classname="tests.test_c4_pricing" name="test_price_version_frozen_at_creation_and_refund_at_original_price" time="1.755" /><testcase classname="tests.test_c4_pricing" name="test_team_refund_is_original_price_to_team_account" time="0.766" /><testcase classname="tests.test_c4_pricing" name="test_cancel_refunds_only_its_own_order" time="1.433" /><testcase classname="tests.test_c4_pricing" name="test_instrument_price_filter_uses_current_half_hour_price" time="1.450" /><testcase classname="tests.test_concurrency" name="test_concurrency_32_same_instrument_one_winner" time="2.655" /><testcase classname="tests.test_concurrency" name="test_concurrency_32_shared_rotor_one_winner" time="1.903" /><testcase classname="tests.test_concurrency" name="test_concurrency_32_waitlist_accept_one_winner" time="1.660" /><testcase classname="tests.test_legacy" name="test_health_login_logout_and_me" time="0.293" /><testcase classname="tests.test_legacy" name="test_anonymous_cannot_use_booking_or_admin_endpoints" time="0.034" /><testcase classname="tests.test_legacy" name="test_instrument_list_category_price_filters_and_detail" time="0.664" /><testcase classname="tests.test_legacy" name="test_personal_booking_price_deduction_visibility_and_cancel" time="0.617" /><testcase classname="tests.test_legacy" name="test_booking_list_order_and_isolation" time="0.574" /><testcase classname="tests.test_legacy" name="test_personal_booking_validation_conflict_and_half_open_boundaries" time="0.779" /><testcase classname="tests.test_legacy" name="test_admin_maintenance_legacy_flow" time="0.721" /><testcase classname="tests.test_ui" name="test_ui_login_category_filter_and_package_booking_bill" time="0.000"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:193: browser checks run only when LABSLOT_UI=1</skipped></testcase><testcase classname="tests.test_ui" name="test_ui_team_leader_authorization_topup_and_member_readonly" time="0.000"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:320: browser checks run only when LABSLOT_UI=1</skipped></testcase><testcase classname="tests.test_ui" name="test_ui_waitlist_countdown_accept_cancel_and_error_message" time="0.000"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:429: browser checks run only when LABSLOT_UI=1</skipped></testcase><testcase classname="tests.test_ui" name="test_ui_waitlist_offer_expires_and_hides_valid_offer" time="0.000"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:561: browser checks run only when LABSLOT_UI=1</skipped></testcase><testcase classname="tests.test_ui" name="test_ui_responsive_no_horizontal_scroll_and_tab_reachability" time="0.001"><skipped type="pytest.skip" message="browser checks run only when LABSLOT_UI=1"><work>\repo\verifier\tests\test_ui.py:615: browser checks run only when LABSLOT_UI=1</skipped></testcase></testsuite></testsuites>

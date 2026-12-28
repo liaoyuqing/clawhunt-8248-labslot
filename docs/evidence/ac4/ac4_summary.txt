@@ -1,0 +1,25 @@
+offer_ttl_seconds=5
+all_expected=True
+reference	PASS	PASS	tests=51	failed=0	exit=0	seconds=86.7
+alternate	PASS	ALTERNATE PASS	tests=51	failed=0	exit=0	seconds=102.7
+m1_trust_body_role	KILLED	KILLED	tests=51	failed=1	exit=1	seconds=86.0
+  killer	tests.test_c1_team::test_team_booking_validation_and_identity_spoofing
+m2_app_layer_conflict	KILLED	KILLED	tests=51	failed=1	exit=1	seconds=64.7
+  killer	tests.test_concurrency::test_concurrency_32_same_instrument_one_winner
+m3_partial_set_commit	KILLED	KILLED	tests=51	failed=4	exit=1	seconds=71.3
+  killer	tests.test_c2_package::test_shared_required_rotor_conflicts_across_instruments
+  killer	tests.test_c2_package::test_failed_package_is_atomic_no_hold_no_charge
+  killer	tests.test_c2_package::test_maintenance_on_rotor_and_instrument
+  killer	tests.test_concurrency::test_concurrency_32_shared_rotor_one_winner
+m4_eligibility_at_creation	KILLED	KILLED	tests=51	failed=4	exit=1	seconds=68.5
+  killer	tests.test_c1_team::test_authorization_is_judged_at_booking_start_not_creation
+  killer	tests.test_c1_team::test_authorization_expired_at_creation_but_valid_at_past_start
+  killer	tests.test_c3_waitlist::test_offer_skips_revoked_authorization_and_insufficient_balance
+m5_accept_expired_offer	KILLED	KILLED	tests=51	failed=1	exit=1	seconds=72.5
+  killer	tests.test_c3_waitlist::test_offer_expiry_direct_accept_get_and_delete
+m6_repeated_rounding	KILLED	KILLED	tests=51	failed=15	exit=1	seconds=78.3
+  killer	tests.test_c2_package::test_cross_day_and_multi_day_bookings_are_allowed
+  killer	tests.test_c3_waitlist::test_waitlist_cross_midnight_offer_accept_billing
+  killer	tests.test_c3_waitlist::test_waitlist_acceptance_uses_price_version_at_accept_time
+  killer	tests.test_c4_pricing::test_quote_public_billing_edges_and_no_side_checks
+  killer	tests.test_c4_pricing::test_booking_bill_fields_personal_team_and_rotor

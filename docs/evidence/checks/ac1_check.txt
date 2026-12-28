@@ -1,0 +1,7 @@
+[OK] layout: layout complete; 6 mutant patch(es)
+[OK] task_orders: C1, C2, C3, C4 sections are all defined in TASK.md
+[OK] reference_patch_check: git apply --check is clean on a temporary copy of starter
+[OK] starter_import: import app, app.main succeeded
+[OK] verifier_independence: 7 test modules contain no solution-path or application-import references
+manifest: <work>\repo\docs\evidence\ac1\manifest.json (33 files hashed)
+AC1 PASS

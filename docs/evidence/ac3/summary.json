@@ -1,0 +1,55 @@
+{
+  "schema": "labslot-ac3-evidence/v1",
+  "generated_at": "2026-12-28T17:19:50Z",
+  "base_url": "http://<run-host>:<ephemeral-port> (scripts/run_variant.py; see api_pytest.log)",
+  "offer_ttl_seconds": 20,
+  "pytest": {
+    "api": {
+      "log": "api_pytest.log",
+      "exit_code": 0,
+      "passed": 46,
+      "failed": 0,
+      "skipped": 0,
+      "total": 46
+    },
+    "ui": {
+      "log": "ui_pytest.log",
+      "exit_code": 0,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "total": 5
+    }
+  },
+  "concurrency": {
+    "log": "concurrency.log",
+    "workers": 32,
+    "runs": 3,
+    "all_passed": true
+  },
+  "ui": {
+    "enabled": true,
+    "viewports": [
+      "1280x800",
+      "390x844"
+    ],
+    "screenshots": [
+      "ui/bookings-1280x800.png",
+      "ui/bookings-390x844.png",
+      "ui/bookings-accepted-390x844.png",
+      "ui/bookings-bill-1280x800.png",
+      "ui/error-alert-390x844.png",
+      "ui/instruments-1280x800.png",
+      "ui/instruments-390x844.png",
+      "ui/login-1280x800.png",
+      "ui/login-390x844.png",
+      "ui/team-leader-1280x800.png",
+      "ui/team-member-1280x800.png",
+      "ui/waitlist-1280x800.png",
+      "ui/waitlist-390x844.png",
+      "ui/waitlist-cancelled-390x844.png",
+      "ui/waitlist-expired-1280x800.png",
+      "ui/waitlist-offer-390x844.png"
+    ]
+  }
+}

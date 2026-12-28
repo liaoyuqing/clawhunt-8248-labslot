@@ -1,0 +1,3512 @@
+diff --git a/backend/app/bootstrap.py b/backend/app/bootstrap.py
+index 8e9b4db..e4234f2 100644
+--- a/backend/app/bootstrap.py
++++ b/backend/app/bootstrap.py
+@@ -27,16 +27,16 @@ USERS = [
+ ]
+ 
+ TEAMS = [
+-    ("光学成像课题组", [
++    ("光学成像课题组", 500_000, [
+         ("prof.lin", "leader"),
+         ("chen.yu", "member"),
+         ("wang.fang", "member"),
+     ]),
+-    ("材料表征课题组", [
++    ("材料表征课题组", 500_000, [
+         ("prof.zhao", "leader"),
+         ("li.na", "member"),
+     ]),
+-    ("低温物理课题组", [
++    ("低温物理课题组", 100, [
+         ("prof.qian", "leader"),
+         ("sun.li", "member"),
+     ]),
+@@ -50,6 +50,9 @@ INSTRUMENTS = [
+     ("BAL-01", "分析天平", "称量计量", "B栋108", "万分之一分析天平，防震台面。", 600),
+ ]
+ 
++ROTORS = [("ROT-8A", "8 孔角转子")]
++ROTOR_REQUIREMENTS = {"CENT-01": ["ROT-8A"], "CENT-02": ["ROT-8A"]}
++
+ 
+ def connect():
+     return psycopg.connect(config.DATABASE_URL, autocommit=False, row_factory=dict_row)
+@@ -87,9 +90,13 @@ def seed(conn) -> None:
+                ON CONFLICT (username) DO NOTHING""",
+             (username, hash_password(DEMO_PASSWORD), display_name, role, balance),
+         )
+-    for team_name, members in TEAMS:
++    for team_name, balance_cents, members in TEAMS:
+         conn.execute("INSERT INTO teams(name) VALUES (%s) ON CONFLICT (name) DO NOTHING", (team_name,))
+         team_id = conn.execute("SELECT id FROM teams WHERE name = %s", (team_name,)).fetchone()["id"]
++        conn.execute(
++            "INSERT INTO team_accounts(team_id, balance_cents) VALUES (%s, %s) ON CONFLICT (team_id) DO NOTHING",
++            (team_id, balance_cents),
++        )
+         for username, role_in_team in members:
+             user_id = conn.execute("SELECT id FROM users WHERE username = %s", (username,)).fetchone()["id"]
+             conn.execute(
+@@ -103,6 +110,24 @@ def seed(conn) -> None:
+                VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (code) DO NOTHING""",
+             (code, name, category, location, description, hourly_price_cents),
+         )
++    for code, name in ROTORS:
++        conn.execute("INSERT INTO rotors(code, name) VALUES (%s, %s) ON CONFLICT (code) DO NOTHING", (code, name))
++    for instrument_code, rotor_codes in ROTOR_REQUIREMENTS.items():
++        instrument_id = conn.execute("SELECT id FROM instruments WHERE code = %s", (instrument_code,)).fetchone()["id"]
++        for rotor_code in rotor_codes:
++            rotor_id = conn.execute("SELECT id FROM rotors WHERE code = %s", (rotor_code,)).fetchone()["id"]
++            conn.execute(
++                "INSERT INTO instrument_rotors(instrument_id, rotor_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
++                (instrument_id, rotor_id),
++            )
++    instruments = conn.execute("SELECT id, hourly_price_cents FROM instruments").fetchall()
++    for instrument in instruments:
++        conn.execute(
++            """INSERT INTO price_versions(instrument_id, version_no, effective_from, half_hour_price_cents)
++               VALUES (%s, 1, TIMESTAMPTZ '1970-01-01 00:00:00+00', %s)
++               ON CONFLICT (instrument_id, version_no) DO NOTHING""",
++            (instrument["id"], (instrument["hourly_price_cents"] + 1) // 2),
++        )
+     conn.commit()
+ 
+ 
+diff --git a/backend/app/config.py b/backend/app/config.py
+index 616d425..0d9ab11 100644
+--- a/backend/app/config.py
++++ b/backend/app/config.py
+@@ -1,6 +1,14 @@
+ import os
+ 
+ DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://labslot:demo@db:5432/labslot")
+-WAITLIST_OFFER_TTL_SECONDS = int(os.environ.get("WAITLIST_OFFER_TTL_SECONDS", "900"))
++
++_raw_ttl = os.environ.get("WAITLIST_OFFER_TTL_SECONDS", "900")
++try:
++    WAITLIST_OFFER_TTL_SECONDS = int(_raw_ttl)
++except ValueError as exc:
++    raise ValueError("WAITLIST_OFFER_TTL_SECONDS 必须为正整数") from exc
++if WAITLIST_OFFER_TTL_SECONDS <= 0:
++    raise ValueError("WAITLIST_OFFER_TTL_SECONDS 必须为正整数")
++
+ SESSION_TTL_HOURS = int(os.environ.get("LABSLOT_SESSION_TTL_HOURS", "168"))
+ STATIC_DIR = os.environ.get("LABSLOT_STATIC_DIR", "")
+diff --git a/backend/app/main.py b/backend/app/main.py
+index d7ff695..af124dc 100644
+--- a/backend/app/main.py
++++ b/backend/app/main.py
+@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
+ from . import __version__, config
+ from .db import close_pool
+ from .errors import ApiError, api_error_handler
+-from .routers import admin, auth, bookings, health, instruments
++from .routers import admin, auth, bookings, health, instruments, team, waitlist
+ 
+ 
+ @asynccontextmanager
+@@ -25,6 +25,8 @@ app.include_router(auth.router, prefix="/api")
+ app.include_router(instruments.router, prefix="/api")
+ app.include_router(bookings.router, prefix="/api")
+ app.include_router(admin.router, prefix="/api")
++app.include_router(team.router, prefix="/api")
++app.include_router(waitlist.router, prefix="/api")
+ 
+ _default_static = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+ static_dir = Path(config.STATIC_DIR) if config.STATIC_DIR else _default_static
+diff --git a/backend/app/migrations/002_requirements.sql b/backend/app/migrations/002_requirements.sql
+new file mode 100644
+index 0000000..9dcc2bb
+--- /dev/null
++++ b/backend/app/migrations/002_requirements.sql
+@@ -0,0 +1,103 @@
++CREATE EXTENSION IF NOT EXISTS btree_gist;
++
++ALTER TABLE bookings
++    ADD COLUMN billing_account text NOT NULL DEFAULT 'personal',
++    ADD COLUMN team_id int REFERENCES teams(id),
++    ADD COLUMN rotor_ids int[] NOT NULL DEFAULT '{}',
++    ADD COLUMN total_cents bigint,
++    ADD COLUMN charged_cents bigint,
++    ADD COLUMN refunded_cents bigint NOT NULL DEFAULT 0,
++    ADD COLUMN price_version_id int,
++    ADD COLUMN bill_segments jsonb NOT NULL DEFAULT '[]'::jsonb,
++    ADD COLUMN waitlist_entry_id bigint;
++ALTER TABLE bookings ADD CONSTRAINT bookings_billing_account_check CHECK (billing_account IN ('personal','team'));
++UPDATE bookings SET total_cents = price_cents, charged_cents = price_cents WHERE total_cents IS NULL;
++UPDATE bookings SET refunded_cents = price_cents WHERE status = 'cancelled';
++ALTER TABLE bookings ALTER COLUMN total_cents SET NOT NULL;
++ALTER TABLE bookings ALTER COLUMN charged_cents SET NOT NULL;
++
++CREATE TABLE rotors (
++    id serial PRIMARY KEY,
++    code text NOT NULL UNIQUE,
++    name text NOT NULL
++);
++
++CREATE TABLE instrument_rotors (
++    instrument_id int NOT NULL REFERENCES instruments(id),
++    rotor_id int NOT NULL REFERENCES rotors(id),
++    PRIMARY KEY (instrument_id, rotor_id)
++);
++
++CREATE TABLE team_accounts (
++    team_id int PRIMARY KEY REFERENCES teams(id),
++    balance_cents bigint NOT NULL DEFAULT 0 CHECK (balance_cents >= 0)
++);
++
++CREATE TABLE team_authorizations (
++    id serial PRIMARY KEY,
++    team_id int NOT NULL REFERENCES teams(id),
++    user_id int NOT NULL REFERENCES users(id),
++    authorized_from timestamptz NOT NULL,
++    authorized_until timestamptz NOT NULL,
++    created_by int REFERENCES users(id),
++    created_at timestamptz NOT NULL DEFAULT now(),
++    revoked_at timestamptz,
++    CHECK (authorized_until > authorized_from)
++);
++
++CREATE TABLE price_versions (
++    id serial PRIMARY KEY,
++    instrument_id int NOT NULL REFERENCES instruments(id),
++    version_no int NOT NULL,
++    effective_from timestamptz NOT NULL,
++    half_hour_price_cents int NOT NULL CHECK (half_hour_price_cents > 0),
++    created_at timestamptz NOT NULL DEFAULT now(),
++    UNIQUE (instrument_id, version_no)
++);
++INSERT INTO price_versions(instrument_id, version_no, effective_from, half_hour_price_cents)
++SELECT id, 1, TIMESTAMPTZ '1970-01-01 00:00:00+00', (hourly_price_cents + 1) / 2 FROM instruments;
++ALTER TABLE bookings ADD CONSTRAINT bookings_price_version_fk FOREIGN KEY (price_version_id) REFERENCES price_versions(id);
++
++ALTER TABLE maintenance_windows ALTER COLUMN instrument_id DROP NOT NULL;
++ALTER TABLE maintenance_windows ADD COLUMN rotor_id int REFERENCES rotors(id);
++ALTER TABLE maintenance_windows ADD CONSTRAINT maintenance_single_resource CHECK (((instrument_id IS NOT NULL)::int + (rotor_id IS NOT NULL)::int) = 1);
++
++CREATE TABLE waitlist_entries (
++    id bigserial PRIMARY KEY,
++    user_id int NOT NULL REFERENCES users(id),
++    team_id int REFERENCES teams(id),
++    billing_account text NOT NULL DEFAULT 'personal' CHECK (billing_account IN ('personal','team')),
++    instrument_id int NOT NULL REFERENCES instruments(id),
++    rotor_ids int[] NOT NULL DEFAULT '{}',
++    start_at timestamptz NOT NULL,
++    end_at timestamptz NOT NULL,
++    status text NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','offered','accepted','expired','cancelled')),
++    created_at timestamptz NOT NULL DEFAULT now(),
++    offered_at timestamptz,
++    offer_expires_at timestamptz,
++    accepted_booking_id bigint REFERENCES bookings(id),
++    cancelled_at timestamptz,
++    CHECK (end_at > start_at)
++);
++ALTER TABLE bookings ADD CONSTRAINT bookings_waitlist_fk FOREIGN KEY (waitlist_entry_id) REFERENCES waitlist_entries(id);
++
++CREATE TABLE resource_occupancy (
++    id bigserial PRIMARY KEY,
++    resource_kind text NOT NULL CHECK (resource_kind IN ('instrument','rotor')),
++    resource_id int NOT NULL,
++    during tstzrange NOT NULL,
++    kind text NOT NULL CHECK (kind IN ('booking','maintenance','offer')),
++    booking_id bigint REFERENCES bookings(id) ON DELETE CASCADE,
++    maintenance_id bigint REFERENCES maintenance_windows(id),
++    waitlist_entry_id bigint REFERENCES waitlist_entries(id),
++    CONSTRAINT occupancy_nonempty CHECK (NOT isempty(during)),
++    CONSTRAINT occupancy_no_overlap EXCLUDE USING gist (resource_kind WITH =, resource_id WITH =, during WITH &&)
++);
++CREATE INDEX resource_occupancy_lookup_idx ON resource_occupancy (resource_kind, resource_id, during);
++
++INSERT INTO resource_occupancy(resource_kind, resource_id, during, kind, booking_id)
++SELECT 'instrument', instrument_id, tstzrange(start_at, end_at, '[)'), 'booking', id
++FROM bookings WHERE status = 'active';
++INSERT INTO resource_occupancy(resource_kind, resource_id, during, kind, maintenance_id)
++SELECT 'instrument', instrument_id, tstzrange(start_at, end_at, '[)'), 'maintenance', id
++FROM maintenance_windows;
+diff --git a/backend/app/routers/admin.py b/backend/app/routers/admin.py
+index 391d5b4..354a1dc 100644
+--- a/backend/app/routers/admin.py
++++ b/backend/app/routers/admin.py
+@@ -1,40 +1,71 @@
+ from fastapi import APIRouter, Depends
++from psycopg import errors as pg_errors
+ 
+-from ..auth import iso, require_admin
++from ..auth import iso, require_admin, utcnow
+ from ..db import connection
+ from ..errors import ApiError
+-from ..schemas import MaintenanceCreate
++from ..schemas import MaintenanceCreate, PriceUpdate
++from ..services import billing
+ 
+ router = APIRouter(prefix="/admin", tags=["admin"])
+ 
+ 
+-@router.post("/maintenance", status_code=201)
+-def create_maintenance(payload: MaintenanceCreate, admin: dict = Depends(require_admin)):
+-    with connection() as conn:
+-        instrument = conn.execute("SELECT id FROM instruments WHERE id = %s", (payload.instrument_id,)).fetchone()
+-        if instrument is None:
+-            raise ApiError(404, "instrument_not_found", "仪器不存在")
+-        conflict = conn.execute(
+-            """SELECT 1 FROM bookings
+-               WHERE instrument_id = %s AND status = 'active' AND start_at < %s AND end_at > %s
+-               UNION ALL
+-               SELECT 1 FROM maintenance_windows
+-               WHERE instrument_id = %s AND start_at < %s AND end_at > %s
+-               LIMIT 1""",
+-            (payload.instrument_id, payload.end_at, payload.start_at, payload.instrument_id, payload.end_at, payload.start_at),
+-        ).fetchone()
+-        if conflict is not None:
+-            raise ApiError(409, "resource_conflict", "该时段与已有预约或保养冲突")
+-        row = conn.execute(
+-            """INSERT INTO maintenance_windows(instrument_id, start_at, end_at, reason, created_by)
+-               VALUES (%s, %s, %s, %s, %s) RETURNING *""",
+-            (payload.instrument_id, payload.start_at, payload.end_at, payload.reason, admin["id"]),
+-        ).fetchone()
++def maintenance_to_dict(row) -> dict:
+     return {
+         "id": row["id"],
+         "instrument_id": row["instrument_id"],
++        "rotor_id": row["rotor_id"],
+         "start_at": iso(row["start_at"]),
+         "end_at": iso(row["end_at"]),
+         "reason": row["reason"],
+         "created_at": iso(row["created_at"]),
+     }
++
++
++@router.post("/maintenance", status_code=201)
++def create_maintenance(payload: MaintenanceCreate, admin: dict = Depends(require_admin)):
++    if (payload.instrument_id is None) == (payload.rotor_id is None):
++        raise ApiError(422, "invalid_resource", "instrument_id 与 rotor_id 必须恰好提供一个")
++    with connection() as conn:
++        if payload.instrument_id is not None:
++            resource_kind, resource_id = "instrument", payload.instrument_id
++            exists = conn.execute("SELECT 1 FROM instruments WHERE id = %s", (resource_id,)).fetchone()
++        else:
++            resource_kind, resource_id = "rotor", payload.rotor_id
++            exists = conn.execute("SELECT 1 FROM rotors WHERE id = %s", (resource_id,)).fetchone()
++        if exists is None:
++            raise ApiError(404, "resource_not_found", "资源不存在")
++        row = conn.execute(
++            """INSERT INTO maintenance_windows(instrument_id, rotor_id, start_at, end_at, reason, created_by)
++               VALUES (%s, %s, %s, %s, %s, %s) RETURNING *""",
++            (payload.instrument_id, payload.rotor_id, payload.start_at, payload.end_at, payload.reason, admin["id"]),
++        ).fetchone()
++        try:
++            conn.execute(
++                """INSERT INTO resource_occupancy(resource_kind, resource_id, during, kind, maintenance_id)
++                   VALUES (%s, %s, tstzrange(%s, %s, '[)'), 'maintenance', %s)""",
++                (resource_kind, resource_id, payload.start_at, payload.end_at, row["id"]),
++            )
++        except pg_errors.ExclusionViolation as exc:
++            raise ApiError(409, "resource_conflict", "该时段与已有预约、保养或候补保留冲突") from exc
++    return maintenance_to_dict(row)
++
++
++@router.post("/instruments/{instrument_id}/price", status_code=201)
++def create_price_version(instrument_id: int, payload: PriceUpdate, admin: dict = Depends(require_admin)):
++    with connection() as conn:
++        exists = conn.execute("SELECT 1 FROM instruments WHERE id = %s", (instrument_id,)).fetchone()
++        if exists is None:
++            raise ApiError(404, "instrument_not_found", "仪器不存在")
++        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"labslot_price_{instrument_id}",))
++        latest = conn.execute(
++            "SELECT COALESCE(MAX(version_no), 0) AS version_no FROM price_versions WHERE instrument_id = %s",
++            (instrument_id,),
++        ).fetchone()
++        version_no = int(latest["version_no"]) + 1
++        row = conn.execute(
++            """INSERT INTO price_versions(instrument_id, version_no, effective_from, half_hour_price_cents)
++               VALUES (%s, %s, %s, %s) RETURNING *""",
++            (instrument_id, version_no, utcnow(), payload.half_hour_price_cents),
++        ).fetchone()
++    return billing.price_version_dict(row)
+diff --git a/backend/app/routers/bookings.py b/backend/app/routers/bookings.py
+index 1de230b..252df4e 100644
+--- a/backend/app/routers/bookings.py
++++ b/backend/app/routers/bookings.py
+@@ -1,112 +1,43 @@
+-import math
+-from datetime import timezone
+-
+ from fastapi import APIRouter, Depends
+ 
+-from ..auth import iso, require_user
++from ..auth import require_user
+ from ..db import connection
+ from ..errors import ApiError
+ from ..schemas import BookingCreate
++from ..services import bookings, waitlist
+ 
+ router = APIRouter(prefix="/bookings", tags=["bookings"])
+ 
+ 
+-def booking_to_dict(row) -> dict:
+-    refunded = row["price_cents"] if row["status"] == "cancelled" else 0
+-    return {
+-        "id": row["id"],
+-        "user_id": row["user_id"],
+-        "instrument_id": row["instrument_id"],
+-        "start_at": iso(row["start_at"]),
+-        "end_at": iso(row["end_at"]),
+-        "status": row["status"],
+-        "price_cents": row["price_cents"],
+-        "refunded_cents": refunded,
+-        "created_at": iso(row["created_at"]),
+-        "cancelled_at": iso(row["cancelled_at"]),
+-    }
+-
+-
+-def _has_conflict(conn, instrument_id: int, start_at, end_at) -> bool:
+-    row = conn.execute(
+-        """SELECT 1 FROM bookings
+-           WHERE instrument_id = %s AND status = 'active' AND start_at < %s AND end_at > %s
+-           UNION ALL
+-           SELECT 1 FROM maintenance_windows
+-           WHERE instrument_id = %s AND start_at < %s AND end_at > %s
+-           LIMIT 1""",
+-        (instrument_id, end_at, start_at, instrument_id, end_at, start_at),
+-    ).fetchone()
+-    return row is not None
+-
+-
+ @router.post("", status_code=201)
+ def create_booking(payload: BookingCreate, user: dict = Depends(require_user)):
+-    start_at = payload.start_at.astimezone(timezone.utc)
+-    end_at = payload.end_at.astimezone(timezone.utc)
+     with connection() as conn:
+-        instrument = conn.execute("SELECT * FROM instruments WHERE id = %s", (payload.instrument_id,)).fetchone()
+-        if instrument is None:
+-            raise ApiError(404, "instrument_not_found", "仪器不存在")
+-        if start_at.date() != end_at.date():
+-            raise ApiError(422, "same_day_only", "旧版预约仅支持同一 UTC 自然日内使用")
+-        if _has_conflict(conn, payload.instrument_id, start_at, end_at):
+-            raise ApiError(409, "resource_conflict", "该时段已被预约或保养占用")
+-        seconds = (end_at - start_at).total_seconds()
+-        price_cents = int(math.ceil(seconds / 3600.0)) * instrument["hourly_price_cents"]
+-        charged = conn.execute(
+-            """UPDATE users SET personal_balance_cents = personal_balance_cents - %s
+-               WHERE id = %s AND personal_balance_cents >= %s
+-               RETURNING personal_balance_cents""",
+-            (price_cents, user["id"], price_cents),
+-        ).fetchone()
+-        if charged is None:
+-            raise ApiError(402, "insufficient_funds", "个人账户余额不足")
+-        row = conn.execute(
+-            """INSERT INTO bookings(user_id, instrument_id, start_at, end_at, status, price_cents)
+-               VALUES (%s, %s, %s, %s, 'active', %s) RETURNING *""",
+-            (user["id"], payload.instrument_id, start_at, end_at, price_cents),
+-        ).fetchone()
+-    return booking_to_dict(row)
++        return bookings.create_booking(conn, user, payload)
+ 
+ 
+ @router.get("")
+ def list_bookings(user: dict = Depends(require_user)):
+     with connection() as conn:
+         rows = conn.execute(
+-            "SELECT * FROM bookings WHERE user_id = %s ORDER BY created_at DESC, id DESC",
++            bookings.BOOKING_SELECT + " WHERE b.user_id = %s ORDER BY b.created_at DESC, b.id DESC",
+             (user["id"],),
+         ).fetchall()
+-    return [booking_to_dict(row) for row in rows]
+-
+-
+-def _load_owned(conn, booking_id: int, user: dict):
+-    row = conn.execute("SELECT * FROM bookings WHERE id = %s FOR UPDATE", (booking_id,)).fetchone()
+-    if row is None or (row["user_id"] != user["id"] and user["role"] != "admin"):
+-        raise ApiError(404, "booking_not_found", "预约不存在")
+-    return row
++    return [bookings.booking_to_dict(row) for row in rows]
+ 
+ 
+ @router.get("/{booking_id}")
+ def get_booking(booking_id: int, user: dict = Depends(require_user)):
+     with connection() as conn:
+-        row = _load_owned(conn, booking_id, user)
+-    return booking_to_dict(row)
++        row = conn.execute(bookings.BOOKING_SELECT + " WHERE b.id = %s", (booking_id,)).fetchone()
++    if row is None or (row["user_id"] != user["id"] and user["role"] != "admin"):
++        raise ApiError(404, "booking_not_found", "预约不存在")
++    return bookings.booking_to_dict(row)
+ 
+ 
+ @router.post("/{booking_id}/cancel")
+ def cancel_booking(booking_id: int, user: dict = Depends(require_user)):
+     with connection() as conn:
+-        row = _load_owned(conn, booking_id, user)
+-        if row["status"] != "active":
+-            raise ApiError(409, "not_active", "该预约已取消，不能重复取消")
+-        conn.execute(
+-            "UPDATE bookings SET status = 'cancelled', cancelled_at = now() WHERE id = %s",
+-            (booking_id,),
+-        )
+-        conn.execute(
+-            "UPDATE users SET personal_balance_cents = personal_balance_cents + %s WHERE id = %s",
+-            (row["price_cents"], row["user_id"]),
+-        )
+-        updated = conn.execute("SELECT * FROM bookings WHERE id = %s", (booking_id,)).fetchone()
+-    return booking_to_dict(updated)
++        booking, instrument_id, start_at, end_at = bookings.cancel_booking(conn, booking_id, user)
++    with connection() as conn:
++        waitlist.advance_after_cancel(conn, instrument_id, start_at, end_at)
++    return booking
+diff --git a/backend/app/routers/instruments.py b/backend/app/routers/instruments.py
+index 2d9b015..435145d 100644
+--- a/backend/app/routers/instruments.py
++++ b/backend/app/routers/instruments.py
+@@ -1,9 +1,11 @@
+ from datetime import datetime, timezone
+ 
+-from fastapi import APIRouter, Query
++from fastapi import APIRouter
+ 
++from ..auth import iso, utcnow
+ from ..db import connection
+ from ..errors import ApiError
++from ..services import billing, occupancy
+ 
+ router = APIRouter(prefix="/instruments", tags=["instruments"])
+ 
+@@ -18,8 +20,31 @@ def parse_query_dt(value: str) -> datetime:
+     return parsed.astimezone(timezone.utc)
+ 
+ 
+-def instrument_to_dict(row) -> dict:
+-    return {
++INSTRUMENT_SELECT = """
++    SELECT i.*, pv.id AS pv_id, pv.version_no AS pv_version_no, pv.effective_from AS pv_effective_from,
++           pv.half_hour_price_cents AS pv_half_hour_price_cents
++    FROM instruments i
++    JOIN LATERAL (
++        SELECT * FROM price_versions p
++        WHERE p.instrument_id = i.id AND p.effective_from <= %s
++        ORDER BY p.effective_from DESC, p.version_no DESC, p.id DESC LIMIT 1
++    ) pv ON TRUE
++"""
++
++
++def _rotor_list(conn, instrument_id: int) -> list[dict]:
++    rows = conn.execute(
++        """SELECT r.id, r.code, r.name
++           FROM instrument_rotors ir JOIN rotors r ON r.id = ir.rotor_id
++           WHERE ir.instrument_id = %s ORDER BY r.id""",
++        (instrument_id,),
++    ).fetchall()
++    return [dict(row) for row in rows]
++
++
++def instrument_to_dict(conn, row, include_rotors: bool = True) -> dict:
++    rotors = _rotor_list(conn, row["id"])
++    item = {
+         "id": row["id"],
+         "code": row["code"],
+         "name": row["name"],
+@@ -27,20 +52,22 @@ def instrument_to_dict(row) -> dict:
+         "location": row["location"],
+         "description": row["description"],
+         "hourly_price_cents": row["hourly_price_cents"],
++        "half_hour_price_cents": row["pv_half_hour_price_cents"],
++        "price_version": {
++            "id": row["pv_id"],
++            "version_no": row["pv_version_no"],
++            "effective_from": iso(row["pv_effective_from"]),
++            "half_hour_price_cents": row["pv_half_hour_price_cents"],
++        },
+     }
++    if include_rotors:
++        item["required_rotors"] = rotors
++        item["rotor_ids"] = [rotor["id"] for rotor in rotors]
++    return item
+ 
+ 
+-def is_available(conn, instrument_id: int, start_at: datetime, end_at: datetime) -> bool:
+-    busy = conn.execute(
+-        """SELECT 1 FROM bookings
+-           WHERE instrument_id = %s AND status = 'active' AND start_at < %s AND end_at > %s
+-           UNION ALL
+-           SELECT 1 FROM maintenance_windows
+-           WHERE instrument_id = %s AND start_at < %s AND end_at > %s
+-           LIMIT 1""",
+-        (instrument_id, end_at, start_at, instrument_id, end_at, start_at),
+-    ).fetchone()
+-    return busy is None
++def is_available(conn, instrument_id: int, rotor_ids: list[int], start_at: datetime, end_at: datetime) -> bool:
++    return occupancy.is_free(conn, instrument_id, rotor_ids, start_at, end_at)
+ 
+ 
+ @router.get("")
+@@ -58,24 +85,24 @@ def list_instruments(
+         if end_at <= start_at:
+             raise ApiError(422, "invalid_interval", "available_to 必须晚于 available_from")
+     with connection() as conn:
+-        sql = "SELECT * FROM instruments WHERE TRUE"
+-        params: list = []
++        sql = INSTRUMENT_SELECT + " WHERE TRUE"
++        params: list = [utcnow()]
+         if category is not None:
+-            sql += " AND category = %s"
++            sql += " AND i.category = %s"
+             params.append(category)
+         if min_price_cents is not None:
+-            sql += " AND hourly_price_cents >= %s"
++            sql += " AND pv.half_hour_price_cents * 2 >= %s"
+             params.append(min_price_cents)
+         if max_price_cents is not None:
+-            sql += " AND hourly_price_cents <= %s"
++            sql += " AND pv.half_hour_price_cents * 2 <= %s"
+             params.append(max_price_cents)
+-        sql += " ORDER BY id"
++        sql += " ORDER BY i.id"
+         rows = conn.execute(sql, params).fetchall()
+         result = []
+         for row in rows:
+-            item = instrument_to_dict(row)
++            item = instrument_to_dict(conn, row)
+             if start_at is not None:
+-                item["available"] = is_available(conn, row["id"], start_at, end_at)
++                item["available"] = is_available(conn, row["id"], item["rotor_ids"], start_at, end_at)
+                 if not item["available"]:
+                     continue
+             else:
+@@ -84,12 +111,40 @@ def list_instruments(
+     return result
+ 
+ 
++@router.get("/{instrument_id}/prices")
++def list_price_versions(instrument_id: int):
++    with connection() as conn:
++        exists = conn.execute("SELECT 1 FROM instruments WHERE id = %s", (instrument_id,)).fetchone()
++        if exists is None:
++            raise ApiError(404, "instrument_not_found", "仪器不存在")
++        rows = conn.execute(
++            "SELECT * FROM price_versions WHERE instrument_id = %s ORDER BY version_no",
++            (instrument_id,),
++        ).fetchall()
++    return [billing.price_version_dict(row) for row in rows]
++
++
++@router.get("/{instrument_id}/quote")
++def quote(instrument_id: int, start_at: str, end_at: str):
++    start = parse_query_dt(start_at)
++    end = parse_query_dt(end_at)
++    if end <= start:
++        raise ApiError(422, "invalid_interval", "end_at 必须晚于 start_at")
++    with connection() as conn:
++        return billing.quote(conn, instrument_id, start, end)
++
++
+ @router.get("/{instrument_id}")
+ def get_instrument(instrument_id: int):
+     with connection() as conn:
+-        row = conn.execute("SELECT * FROM instruments WHERE id = %s", (instrument_id,)).fetchone()
+-    if row is None:
+-        raise ApiError(404, "instrument_not_found", "仪器不存在")
+-    item = instrument_to_dict(row)
+-    item["available"] = None
++        row = conn.execute(INSTRUMENT_SELECT + " WHERE i.id = %s", (utcnow(), instrument_id)).fetchone()
++        if row is None:
++            raise ApiError(404, "instrument_not_found", "仪器不存在")
++        item = instrument_to_dict(conn, row)
++        item["available"] = None
++        versions = conn.execute(
++            "SELECT * FROM price_versions WHERE instrument_id = %s ORDER BY version_no",
++            (instrument_id,),
++        ).fetchall()
++        item["price_versions"] = [billing.price_version_dict(version) for version in versions]
+     return item
+diff --git a/backend/app/routers/team.py b/backend/app/routers/team.py
+new file mode 100644
+index 0000000..d71989b
+--- /dev/null
++++ b/backend/app/routers/team.py
+@@ -0,0 +1,138 @@
++from fastapi import APIRouter, Depends
++
++from ..auth import iso, require_user
++from ..db import connection
++from ..errors import ApiError
++from ..schemas import AuthorizationCreate, TopupRequest
++
++router = APIRouter(prefix="/team", tags=["team"])
++
++
++def _membership(conn, user: dict):
++    return conn.execute(
++        "SELECT team_id, role_in_team FROM team_members WHERE user_id = %s",
++        (user["id"],),
++    ).fetchone()
++
++
++def _require_membership(conn, user: dict):
++    membership = _membership(conn, user)
++    if membership is None:
++        raise ApiError(403, "no_team", "当前用户未加入课题组")
++    return membership
++
++
++def _require_leader(conn, user: dict):
++    membership = _require_membership(conn, user)
++    if membership["role_in_team"] != "leader":
++        raise ApiError(403, "not_team_leader", "需要课题组负责人权限")
++    return membership
++
++
++def authorization_to_dict(row) -> dict:
++    return {
++        "id": row["id"],
++        "team_id": row["team_id"],
++        "user_id": row["user_id"],
++        "authorized_from": iso(row["authorized_from"]),
++        "authorized_until": iso(row["authorized_until"]),
++        "revoked_at": iso(row["revoked_at"]),
++        "created_at": iso(row["created_at"]),
++    }
++
++
++@router.get("/members")
++def list_members(user: dict = Depends(require_user)):
++    with connection() as conn:
++        membership = _require_membership(conn, user)
++        rows = conn.execute(
++            """SELECT u.id, u.username, u.display_name, tm.role_in_team
++               FROM team_members tm JOIN users u ON u.id = tm.user_id
++               WHERE tm.team_id = %s ORDER BY u.id""",
++            (membership["team_id"],),
++        ).fetchall()
++    return [dict(row) for row in rows]
++
++
++@router.get("/account")
++def get_account(user: dict = Depends(require_user)):
++    with connection() as conn:
++        membership = _require_membership(conn, user)
++        row = conn.execute(
++            "SELECT balance_cents FROM team_accounts WHERE team_id = %s",
++            (membership["team_id"],),
++        ).fetchone()
++        balance = int(row["balance_cents"]) if row else 0
++    return {"team_id": membership["team_id"], "balance_cents": balance}
++
++
++@router.post("/account/topup")
++def topup_account(payload: TopupRequest, user: dict = Depends(require_user)):
++    with connection() as conn:
++        membership = _require_leader(conn, user)
++        conn.execute(
++            """INSERT INTO team_accounts(team_id, balance_cents) VALUES (%s, 0)
++               ON CONFLICT (team_id) DO NOTHING""",
++            (membership["team_id"],),
++        )
++        row = conn.execute(
++            """UPDATE team_accounts SET balance_cents = balance_cents + %s WHERE team_id = %s
++               RETURNING team_id, balance_cents""",
++            (payload.amount_cents, membership["team_id"]),
++        ).fetchone()
++    return {"team_id": row["team_id"], "balance_cents": int(row["balance_cents"])}
++
++
++@router.get("/authorizations")
++def list_authorizations(user: dict = Depends(require_user)):
++    with connection() as conn:
++        membership = _require_membership(conn, user)
++        if membership["role_in_team"] == "leader":
++            rows = conn.execute(
++                """SELECT * FROM team_authorizations WHERE team_id = %s AND revoked_at IS NULL
++                   ORDER BY id""",
++                (membership["team_id"],),
++            ).fetchall()
++        else:
++            rows = conn.execute(
++                """SELECT * FROM team_authorizations WHERE team_id = %s AND user_id = %s
++                   AND revoked_at IS NULL ORDER BY id""",
++                (membership["team_id"], user["id"]),
++            ).fetchall()
++    return [authorization_to_dict(row) for row in rows]
++
++
++@router.post("/authorizations", status_code=201)
++def create_authorization(payload: AuthorizationCreate, user: dict = Depends(require_user)):
++    with connection() as conn:
++        membership = _require_leader(conn, user)
++        target = conn.execute(
++            "SELECT tm.role_in_team FROM team_members tm WHERE tm.team_id = %s AND tm.user_id = %s",
++            (membership["team_id"], payload.member_id),
++        ).fetchone()
++        if target is None:
++            raise ApiError(403, "not_team_member", "目标用户不是本课题组成员")
++        row = conn.execute(
++            """INSERT INTO team_authorizations(team_id, user_id, authorized_from, authorized_until, created_by)
++               VALUES (%s, %s, %s, %s, %s) RETURNING *""",
++            (membership["team_id"], payload.member_id, payload.authorized_from, payload.authorized_until, user["id"]),
++        ).fetchone()
++    return authorization_to_dict(row)
++
++
++@router.delete("/authorizations/{authorization_id}")
++def revoke_authorization(authorization_id: int, user: dict = Depends(require_user)):
++    with connection() as conn:
++        membership = _require_leader(conn, user)
++        row = conn.execute(
++            "SELECT * FROM team_authorizations WHERE id = %s AND team_id = %s FOR UPDATE",
++            (authorization_id, membership["team_id"]),
++        ).fetchone()
++        if row is None:
++            raise ApiError(404, "authorization_not_found", "授权不存在")
++        if row["revoked_at"] is None:
++            row = conn.execute(
++                "UPDATE team_authorizations SET revoked_at = now() WHERE id = %s RETURNING *",
++                (authorization_id,),
++            ).fetchone()
++    return authorization_to_dict(row)
+diff --git a/backend/app/routers/waitlist.py b/backend/app/routers/waitlist.py
+new file mode 100644
+index 0000000..b80fb91
+--- /dev/null
++++ b/backend/app/routers/waitlist.py
+@@ -0,0 +1,32 @@
++from fastapi import APIRouter, Depends
++
++from ..auth import require_user
++from ..db import connection
++from ..schemas import WaitlistCreate
++from ..services import waitlist
++
++router = APIRouter(prefix="/waitlist", tags=["waitlist"])
++
++
++@router.post("", status_code=201)
++def create_waitlist_entry(payload: WaitlistCreate, user: dict = Depends(require_user)):
++    with connection() as conn:
++        return waitlist.create_entry(conn, user, payload)
++
++
++@router.get("")
++def list_waitlist_entries(user: dict = Depends(require_user)):
++    with connection() as conn:
++        return waitlist.list_entries(conn, user)
++
++
++@router.delete("/{entry_id}")
++def cancel_waitlist_entry(entry_id: int, user: dict = Depends(require_user)):
++    with connection() as conn:
++        return waitlist.cancel_entry(conn, user, entry_id)
++
++
++@router.post("/{entry_id}/accept", status_code=201)
++def accept_waitlist_entry(entry_id: int, user: dict = Depends(require_user)):
++    with connection() as conn:
++        return waitlist.accept_entry(conn, user, entry_id)
+diff --git a/backend/app/schemas.py b/backend/app/schemas.py
+index fec59a7..7a7721e 100644
+--- a/backend/app/schemas.py
++++ b/backend/app/schemas.py
+@@ -1,4 +1,5 @@
+ from datetime import datetime, timezone
++from typing import Literal
+ 
+ from pydantic import BaseModel, Field, field_validator
+ 
+@@ -16,8 +17,7 @@ class LoginRequest(BaseModel):
+     password: str
+ 
+ 
+-class BookingCreate(BaseModel):
+-    instrument_id: int
++class _IntervalMixin(BaseModel):
+     start_at: datetime
+     end_at: datetime
+ 
+@@ -35,25 +35,46 @@ class BookingCreate(BaseModel):
+         return value
+ 
+ 
+-class MaintenanceCreate(BaseModel):
++class BookingCreate(_IntervalMixin):
+     instrument_id: int
+-    start_at: datetime
+-    end_at: datetime
+-    reason: str | None = None
++    rotor_ids: list[int] = Field(default_factory=list)
++    billing_account: Literal["personal", "team"] = "personal"
+ 
+-    @field_validator("start_at", "end_at")
++
++class WaitlistCreate(_IntervalMixin):
++    instrument_id: int
++    rotor_ids: list[int] = Field(default_factory=list)
++    billing_account: Literal["personal", "team"] = "personal"
++
++
++class AuthorizationCreate(BaseModel):
++    member_id: int
++    authorized_from: datetime
++    authorized_until: datetime
++
++    @field_validator("authorized_from", "authorized_until")
+     @classmethod
+-    def _aware(cls, value: datetime) -> datetime:
++    def _aware_auth(cls, value: datetime) -> datetime:
+         return ensure_aware(value)
+ 
+-    @field_validator("end_at")
++    @field_validator("authorized_until")
+     @classmethod
+-    def _order(cls, value: datetime, info) -> datetime:
+-        start = info.data.get("start_at")
++    def _order_auth(cls, value: datetime, info) -> datetime:
++        start = info.data.get("authorized_from")
+         if start is not None and value <= start:
+-            raise ApiError(422, "invalid_interval", "结束时间必须晚于开始时间")
++            raise ApiError(422, "invalid_interval", "授权结束时间必须晚于开始时间")
+         return value
+ 
+ 
+-class PriceRules(BaseModel):
+-    pass
++class TopupRequest(BaseModel):
++    amount_cents: int = Field(gt=0)
++
++
++class PriceUpdate(BaseModel):
++    half_hour_price_cents: int = Field(gt=0)
++
++
++class MaintenanceCreate(_IntervalMixin):
++    instrument_id: int | None = None
++    rotor_id: int | None = None
++    reason: str | None = None
+diff --git a/backend/app/services/__init__.py b/backend/app/services/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/backend/app/services/authz.py b/backend/app/services/authz.py
+new file mode 100644
+index 0000000..c6667b1
+--- /dev/null
++++ b/backend/app/services/authz.py
+@@ -0,0 +1,83 @@
++from datetime import datetime
++
++from ..errors import ApiError
++
++
++def actor_team(conn, user_id: int):
++    return conn.execute(
++        """SELECT tm.team_id, tm.role_in_team, t.name AS team_name
++           FROM team_members tm JOIN teams t ON t.id = tm.team_id
++           WHERE tm.user_id = %s""",
++        (user_id,),
++    ).fetchone()
++
++
++def is_team_eligible(conn, user_id: int, team_id: int, start_at: datetime) -> bool:
++    membership = actor_team(conn, user_id)
++    if membership is None or membership["team_id"] != team_id:
++        return False
++    if membership["role_in_team"] == "leader":
++        return True
++    row = conn.execute(
++        """SELECT 1 FROM team_authorizations
++           WHERE team_id = %s AND user_id = %s AND revoked_at IS NULL
++             AND authorized_from <= %s AND authorized_until > %s
++           LIMIT 1""",
++        (team_id, user_id, start_at, start_at),
++    ).fetchone()
++    return row is not None
++
++
++def resolve_account(conn, user: dict, billing_account: str, start_at: datetime) -> int | None:
++    if billing_account != "team":
++        return None
++    membership = actor_team(conn, user["id"])
++    if membership is None:
++        raise ApiError(403, "no_team", "当前用户未加入课题组，不能使用课题组账户")
++    team_id = membership["team_id"]
++    if not is_team_eligible(conn, user["id"], team_id, start_at):
++        raise ApiError(403, "not_authorized", "在预约开始时刻没有有效的课题组授权")
++    return team_id
++
++
++def account_balance(conn, billing_account: str, user_id: int, team_id: int | None) -> int:
++    if billing_account == "team":
++        row = conn.execute("SELECT balance_cents FROM team_accounts WHERE team_id = %s", (team_id,)).fetchone()
++        return int(row["balance_cents"]) if row else 0
++    row = conn.execute("SELECT personal_balance_cents FROM users WHERE id = %s", (user_id,)).fetchone()
++    return int(row["personal_balance_cents"]) if row else 0
++
++
++def debit(conn, billing_account: str, user_id: int, team_id: int | None, amount: int) -> bool:
++    if amount < 0:
++        raise ValueError("amount must be non-negative")
++    if billing_account == "team":
++        row = conn.execute(
++            """UPDATE team_accounts SET balance_cents = balance_cents - %s
++               WHERE team_id = %s AND balance_cents >= %s RETURNING balance_cents""",
++            (amount, team_id, amount),
++        ).fetchone()
++    else:
++        row = conn.execute(
++            """UPDATE users SET personal_balance_cents = personal_balance_cents - %s
++               WHERE id = %s AND personal_balance_cents >= %s RETURNING personal_balance_cents""",
++            (amount, user_id, amount),
++        ).fetchone()
++    return row is not None
++
++
++def credit(conn, billing_account: str, user_id: int, team_id: int | None, amount: int) -> None:
++    if billing_account == "team":
++        updated = conn.execute(
++            "UPDATE team_accounts SET balance_cents = balance_cents + %s WHERE team_id = %s",
++            (amount, team_id),
++        )
++        if updated.rowcount != 1:
++            raise ApiError(500, "account_missing", "课题组账户不存在")
++    else:
++        updated = conn.execute(
++            "UPDATE users SET personal_balance_cents = personal_balance_cents + %s WHERE id = %s",
++            (amount, user_id),
++        )
++        if updated.rowcount != 1:
++            raise ApiError(500, "account_missing", "个人账户不存在")
+diff --git a/backend/app/services/billing.py b/backend/app/services/billing.py
+new file mode 100644
+index 0000000..235484b
+--- /dev/null
++++ b/backend/app/services/billing.py
+@@ -0,0 +1,65 @@
++from datetime import datetime, time, timedelta, timezone
++
++from ..auth import iso, utcnow
++from ..errors import ApiError
++
++SECONDS_PER_UNIT = 1800
++
++
++def compute_segments(start_at: datetime, end_at: datetime, half_hour_price_cents: int) -> list[dict]:
++    if end_at <= start_at:
++        raise ApiError(422, "invalid_interval", "结束时间必须晚于开始时间")
++    segments: list[dict] = []
++    cursor = start_at.astimezone(timezone.utc)
++    end = end_at.astimezone(timezone.utc)
++    while cursor < end:
++        next_midnight = datetime.combine(cursor.date() + timedelta(days=1), time.min, tzinfo=timezone.utc)
++        segment_end = min(next_midnight, end)
++        seconds = int((segment_end - cursor).total_seconds())
++        half_units = (seconds + SECONDS_PER_UNIT - 1) // SECONDS_PER_UNIT
++        segments.append({
++            "start_at": iso(cursor),
++            "end_at": iso(segment_end),
++            "seconds": seconds,
++            "half_units": half_units,
++            "half_hour_price_cents": half_hour_price_cents,
++            "amount_cents": half_units * half_hour_price_cents,
++        })
++        cursor = segment_end
++    return segments
++
++
++def price_version_dict(row) -> dict:
++    return {
++        "id": row["id"],
++        "instrument_id": row["instrument_id"],
++        "version_no": row["version_no"],
++        "effective_from": iso(row["effective_from"]),
++        "half_hour_price_cents": row["half_hour_price_cents"],
++    }
++
++
++def current_price_version(conn, instrument_id: int, at: datetime | None = None):
++    at = at or utcnow()
++    row = conn.execute(
++        """SELECT * FROM price_versions
++           WHERE instrument_id = %s AND effective_from <= %s
++           ORDER BY effective_from DESC, version_no DESC, id DESC LIMIT 1""",
++        (instrument_id, at),
++    ).fetchone()
++    if row is None:
++        raise ApiError(500, "price_unavailable", "仪器尚无有效价目版本")
++    return row
++
++
++def quote(conn, instrument_id: int, start_at: datetime, end_at: datetime) -> dict:
++    exists = conn.execute("SELECT 1 FROM instruments WHERE id = %s", (instrument_id,)).fetchone()
++    if exists is None:
++        raise ApiError(404, "instrument_not_found", "仪器不存在")
++    version = current_price_version(conn, instrument_id)
++    segments = compute_segments(start_at, end_at, version["half_hour_price_cents"])
++    return {
++        "total_cents": sum(segment["amount_cents"] for segment in segments),
++        "bill_segments": segments,
++        "price_version": price_version_dict(version),
++    }
+diff --git a/backend/app/services/bookings.py b/backend/app/services/bookings.py
+new file mode 100644
+index 0000000..af534ac
+--- /dev/null
++++ b/backend/app/services/bookings.py
+@@ -0,0 +1,101 @@
++import json
++
++from ..auth import iso, utcnow
++from ..errors import ApiError
++from . import authz, billing, occupancy
++
++BOOKING_SELECT = (
++    "SELECT b.*, pv.version_no AS pv_version_no, pv.effective_from AS pv_effective_from, "
++    "pv.half_hour_price_cents AS pv_half_hour_price_cents "
++    "FROM bookings b LEFT JOIN price_versions pv ON pv.id = b.price_version_id"
++)
++
++
++def booking_to_dict(row) -> dict:
++    price_version = None
++    if row.get("pv_version_no") is not None:
++        price_version = {
++            "id": row["price_version_id"],
++            "version_no": row["pv_version_no"],
++            "effective_from": iso(row["pv_effective_from"]),
++            "half_hour_price_cents": row["pv_half_hour_price_cents"],
++        }
++    layout = row.get("bill_segments") or []
++    return {
++        "id": row["id"],
++        "user_id": row["user_id"],
++        "instrument_id": row["instrument_id"],
++        "start_at": iso(row["start_at"]),
++        "end_at": iso(row["end_at"]),
++        "status": row["status"],
++        "price_cents": row["price_cents"],
++        "total_cents": row["total_cents"],
++        "charged_cents": row["charged_cents"],
++        "refunded_cents": row["refunded_cents"],
++        "billing_account": row["billing_account"],
++        "team_id": row["team_id"],
++        "rotor_ids": list(row["rotor_ids"] or []),
++        "price_version": price_version,
++        "bill_segments": layout,
++        "created_at": iso(row["created_at"]),
++        "cancelled_at": iso(row["cancelled_at"]),
++        "waitlist_entry_id": row.get("waitlist_entry_id"),
++    }
++
++
++def fetch_booking(conn, booking_id: int) -> dict:
++    row = conn.execute(BOOKING_SELECT + " WHERE b.id = %s", (booking_id,)).fetchone()
++    if row is None:
++        raise ApiError(404, "booking_not_found", "预约不存在")
++    return booking_to_dict(row)
++
++
++def create_booking(conn, user: dict, payload, *, offer_entry_id: int | None = None) -> dict:
++    instrument = conn.execute("SELECT * FROM instruments WHERE id = %s", (payload.instrument_id,)).fetchone()
++    if instrument is None:
++        raise ApiError(404, "instrument_not_found", "仪器不存在")
++    rotor_ids = occupancy.validate_rotor_set(conn, payload.instrument_id, payload.rotor_ids)
++    team_id = authz.resolve_account(conn, user, payload.billing_account, payload.start_at)
++    version = billing.current_price_version(conn, payload.instrument_id, utcnow())
++    segments = billing.compute_segments(payload.start_at, payload.end_at, version["half_hour_price_cents"])
++    total = sum(segment["amount_cents"] for segment in segments)
++    if not authz.debit(conn, payload.billing_account, user["id"], team_id, total):
++        raise ApiError(402, "insufficient_funds", "账户余额不足")
++    inserted = conn.execute(
++        """INSERT INTO bookings
++           (user_id, instrument_id, start_at, end_at, status, price_cents, billing_account, team_id, rotor_ids,
++            total_cents, charged_cents, price_version_id, bill_segments, waitlist_entry_id)
++           VALUES (%s, %s, %s, %s, 'active', %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
++           RETURNING id""",
++        (user["id"], payload.instrument_id, payload.start_at, payload.end_at, total, payload.billing_account,
++         team_id, rotor_ids, total, total, version["id"], json.dumps(segments), offer_entry_id),
++    ).fetchone()
++    booking_id = inserted["id"]
++    if offer_entry_id is not None:
++        converted = conn.execute(
++            """UPDATE resource_occupancy SET kind = 'booking', booking_id = %s, waitlist_entry_id = NULL
++               WHERE waitlist_entry_id = %s AND kind = 'offer'""",
++            (booking_id, offer_entry_id),
++        )
++        if converted.rowcount != 1 + len(rotor_ids):
++            raise ApiError(409, "resource_conflict", "候补保留占用不完整，无法生成预约")
++    else:
++        occupancy.insert_occupancy(conn, payload.instrument_id, rotor_ids, payload.start_at, payload.end_at,
++                                   "booking", booking_id=booking_id)
++    return fetch_booking(conn, booking_id)
++
++
++def cancel_booking(conn, booking_id: int, user: dict) -> tuple[dict, int, object, object]:
++    row = conn.execute("SELECT * FROM bookings WHERE id = %s FOR UPDATE", (booking_id,)).fetchone()
++    if row is None or (row["user_id"] != user["id"] and user["role"] != "admin"):
++        raise ApiError(404, "booking_not_found", "预约不存在")
++    if row["status"] != "active":
++        raise ApiError(409, "not_active", "该预约已取消，不能重复取消")
++    total = int(row["total_cents"] if row["total_cents"] is not None else row["price_cents"])
++    conn.execute(
++        "UPDATE bookings SET status = 'cancelled', cancelled_at = now(), refunded_cents = refunded_cents + %s WHERE id = %s",
++        (total, booking_id),
++    )
++    conn.execute("DELETE FROM resource_occupancy WHERE booking_id = %s", (booking_id,))
++    authz.credit(conn, row["billing_account"] or "personal", row["user_id"], row["team_id"], total)
++    return fetch_booking(conn, booking_id), row["instrument_id"], row["start_at"], row["end_at"]
+diff --git a/backend/app/services/occupancy.py b/backend/app/services/occupancy.py
+new file mode 100644
+index 0000000..5eb788b
+--- /dev/null
++++ b/backend/app/services/occupancy.py
+@@ -0,0 +1,63 @@
++from psycopg import errors as pg_errors
++
++from ..errors import ApiError
++
++
++def required_rotor_ids(conn, instrument_id: int) -> list[int]:
++    rows = conn.execute(
++        "SELECT rotor_id FROM instrument_rotors WHERE instrument_id = %s ORDER BY rotor_id",
++        (instrument_id,),
++    ).fetchall()
++    return [int(row["rotor_id"]) for row in rows]
++
++
++def validate_rotor_set(conn, instrument_id: int, rotor_ids: list[int] | None) -> list[int]:
++    requested = list(rotor_ids or [])
++    if len(set(requested)) != len(requested):
++        raise ApiError(422, "rotor_set_mismatch", "rotor_ids 不得重复")
++    required = set(required_rotor_ids(conn, instrument_id))
++    if set(requested) != required:
++        raise ApiError(422, "rotor_set_mismatch", "rotor_ids 必须恰好等于仪器的必需转子集合")
++    return sorted(requested)
++
++
++def resource_rows(instrument_id: int, rotor_ids: list[int]) -> list[tuple[str, int]]:
++    return [("instrument", instrument_id)] + [("rotor", rotor_id) for rotor_id in rotor_ids]
++
++
++def insert_occupancy(conn, instrument_id: int, rotor_ids: list[int], start_at, end_at,
++                     kind: str, booking_id: int | None = None, maintenance_id: int | None = None,
++                     waitlist_entry_id: int | None = None) -> None:
++    try:
++        for resource_kind, resource_id in resource_rows(instrument_id, rotor_ids):
++            conn.execute(
++                """INSERT INTO resource_occupancy
++                   (resource_kind, resource_id, during, kind, booking_id, maintenance_id, waitlist_entry_id)
++                   VALUES (%s, %s, tstzrange(%s, %s, '[)'), %s, %s, %s, %s)""",
++                (resource_kind, resource_id, start_at, end_at, kind, booking_id, maintenance_id, waitlist_entry_id),
++            )
++    except pg_errors.ExclusionViolation as exc:
++        raise ApiError(409, "resource_conflict", "所选时段与已有预约、保养或候补保留冲突") from exc
++
++
++def is_free(conn, instrument_id: int, rotor_ids: list[int], start_at, end_at) -> bool:
++    row = conn.execute(
++        """SELECT 1 FROM resource_occupancy
++           WHERE resource_kind = 'instrument' AND resource_id = %s
++             AND during && tstzrange(%s, %s, '[)')
++           LIMIT 1""",
++        (instrument_id, start_at, end_at),
++    ).fetchone()
++    if row is not None:
++        return False
++    if rotor_ids:
++        busy_rotor = conn.execute(
++            """SELECT 1 FROM resource_occupancy
++               WHERE resource_kind = 'rotor' AND resource_id = ANY(%s)
++                 AND during && tstzrange(%s, %s, '[)')
++               LIMIT 1""",
++            (list(rotor_ids), start_at, end_at),
++        ).fetchone()
++        if busy_rotor is not None:
++            return False
++    return True
+diff --git a/backend/app/services/waitlist.py b/backend/app/services/waitlist.py
+new file mode 100644
+index 0000000..39528c1
+--- /dev/null
++++ b/backend/app/services/waitlist.py
+@@ -0,0 +1,200 @@
++from datetime import datetime, timedelta
++
++import psycopg
++
++from .. import config
++from ..auth import iso, utcnow
++from ..errors import ApiError
++from . import authz, billing, bookings, occupancy
++
++WAITLIST_LOCK_KEY = "labslot_waitlist"
++
++
++def serialize(row) -> dict:
++    return {
++        "id": row["id"],
++        "user_id": row["user_id"],
++        "team_id": row["team_id"],
++        "billing_account": row["billing_account"],
++        "instrument_id": row["instrument_id"],
++        "rotor_ids": list(row["rotor_ids"] or []),
++        "start_at": iso(row["start_at"]),
++        "end_at": iso(row["end_at"]),
++        "status": row["status"],
++        "created_at": iso(row["created_at"]),
++        "offered_at": iso(row["offered_at"]),
++        "offer_expires_at": iso(row["offer_expires_at"]),
++        "accepted_booking_id": row["accepted_booking_id"],
++    }
++
++
++def _lock(conn) -> None:
++    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (WAITLIST_LOCK_KEY,))
++
++
++def _fetch(conn, entry_id: int):
++    return conn.execute("SELECT * FROM waitlist_entries WHERE id = %s", (entry_id,)).fetchone()
++
++
++def _estimate_total(conn, entry, now: datetime) -> int:
++    version = billing.current_price_version(conn, entry["instrument_id"], now)
++    segments = billing.compute_segments(entry["start_at"], entry["end_at"], version["half_hour_price_cents"])
++    return sum(segment["amount_cents"] for segment in segments)
++
++
++def _entry_eligible(conn, entry, now: datetime) -> bool:
++    if entry["billing_account"] == "team":
++        team_id = entry["team_id"]
++        if team_id is None or not authz.is_team_eligible(conn, entry["user_id"], team_id, entry["start_at"]):
++            return False
++        balance = authz.account_balance(conn, "team", entry["user_id"], team_id)
++    else:
++        balance = authz.account_balance(conn, "personal", entry["user_id"], None)
++    return balance >= _estimate_total(conn, entry, now)
++
++
++def _release_offer(conn, entry_id: int) -> None:
++    conn.execute("DELETE FROM resource_occupancy WHERE waitlist_entry_id = %s AND kind = 'offer'", (entry_id,))
++
++
++def _expire_due(conn, now: datetime) -> list[tuple[int, datetime, datetime]]:
++    rows = conn.execute(
++        """SELECT * FROM waitlist_entries WHERE status = 'offered' AND offer_expires_at <= %s
++           ORDER BY offer_expires_at, id FOR UPDATE""",
++        (now,),
++    ).fetchall()
++    windows: list[tuple[int, datetime, datetime]] = []
++    for row in rows:
++        conn.execute("UPDATE waitlist_entries SET status = 'expired' WHERE id = %s", (row["id"],))
++        _release_offer(conn, row["id"])
++        windows.append((row["instrument_id"], row["start_at"], row["end_at"]))
++    return windows
++
++
++def _advance(conn, instrument_id: int, win_start: datetime, win_end: datetime, now: datetime) -> None:
++    active = conn.execute(
++        """SELECT 1 FROM waitlist_entries
++           WHERE instrument_id = %s AND status = 'offered' AND offer_expires_at > %s
++             AND start_at < %s AND end_at > %s LIMIT 1""",
++        (instrument_id, now, win_end, win_start),
++    ).fetchone()
++    if active is not None:
++        return
++    candidates = conn.execute(
++        """SELECT * FROM waitlist_entries
++           WHERE instrument_id = %s AND status = 'waiting' AND start_at < %s AND end_at > %s
++           ORDER BY created_at, id""",
++        (instrument_id, win_end, win_start),
++    ).fetchall()
++    for entry in candidates:
++        if not _entry_eligible(conn, entry, now):
++            continue
++        rotor_ids = list(entry["rotor_ids"] or [])
++        if not occupancy.is_free(conn, instrument_id, rotor_ids, entry["start_at"], entry["end_at"]):
++            continue
++        try:
++            with conn.transaction():
++                for resource_kind, resource_id in occupancy.resource_rows(instrument_id, rotor_ids):
++                    conn.execute(
++                        """INSERT INTO resource_occupancy(resource_kind, resource_id, during, kind, waitlist_entry_id)
++                           VALUES (%s, %s, tstzrange(%s, %s, '[)'), 'offer', %s)""",
++                        (resource_kind, resource_id, entry["start_at"], entry["end_at"], entry["id"]),
++                    )
++        except psycopg.errors.ExclusionViolation:
++            continue
++        expires_at = now + timedelta(seconds=config.WAITLIST_OFFER_TTL_SECONDS)
++        conn.execute(
++            "UPDATE waitlist_entries SET status = 'offered', offered_at = %s, offer_expires_at = %s WHERE id = %s",
++            (now, expires_at, entry["id"]),
++        )
++        return
++
++
++def _advance_expired(conn, windows: list[tuple[int, datetime, datetime]], now: datetime) -> None:
++    for instrument_id, win_start, win_end in windows:
++        _advance(conn, instrument_id, win_start, win_end, now)
++
++
++def create_entry(conn, user: dict, payload) -> dict:
++    instrument = conn.execute("SELECT 1 FROM instruments WHERE id = %s", (payload.instrument_id,)).fetchone()
++    if instrument is None:
++        raise ApiError(404, "instrument_not_found", "仪器不存在")
++    rotor_ids = occupancy.validate_rotor_set(conn, payload.instrument_id, payload.rotor_ids)
++    team_id = authz.resolve_account(conn, user, payload.billing_account, payload.start_at)
++    row = conn.execute(
++        """INSERT INTO waitlist_entries(user_id, team_id, billing_account, instrument_id, rotor_ids, start_at, end_at)
++           VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *""",
++        (user["id"], team_id, payload.billing_account, payload.instrument_id, rotor_ids, payload.start_at, payload.end_at),
++    ).fetchone()
++    return serialize(row)
++
++
++def list_entries(conn, user: dict) -> list[dict]:
++    now = utcnow()
++    _lock(conn)
++    windows = _expire_due(conn, now)
++    _advance_expired(conn, windows, now)
++    rows = conn.execute(
++        "SELECT * FROM waitlist_entries WHERE user_id = %s ORDER BY created_at, id",
++        (user["id"],),
++    ).fetchall()
++    return [serialize(row) for row in rows]
++
++
++def cancel_entry(conn, user: dict, entry_id: int) -> dict:
++    now = utcnow()
++    _lock(conn)
++    windows = _expire_due(conn, now)
++    _advance_expired(conn, windows, now)
++    row = conn.execute("SELECT * FROM waitlist_entries WHERE id = %s FOR UPDATE", (entry_id,)).fetchone()
++    if row is None or row["user_id"] != user["id"]:
++        raise ApiError(404, "waitlist_not_found", "候补条目不存在")
++    if row["status"] not in ("waiting", "offered"):
++        raise ApiError(409, "not_cancellable", "该候补条目已进入终态，不能取消")
++    was_offered = row["status"] == "offered"
++    if was_offered:
++        _release_offer(conn, entry_id)
++    conn.execute(
++        "UPDATE waitlist_entries SET status = 'cancelled', cancelled_at = %s WHERE id = %s",
++        (now, entry_id),
++    )
++    if was_offered:
++        _advance(conn, row["instrument_id"], row["start_at"], row["end_at"], now)
++    return serialize(_fetch(conn, entry_id))
++
++
++def accept_entry(conn, user: dict, entry_id: int) -> dict:
++    now = utcnow()
++    _lock(conn)
++    row = conn.execute("SELECT * FROM waitlist_entries WHERE id = %s FOR UPDATE", (entry_id,)).fetchone()
++    if row is None or row["user_id"] != user["id"]:
++        raise ApiError(404, "waitlist_not_found", "候补条目不存在")
++    if row["status"] == "offered" and row["offer_expires_at"] is not None and now >= row["offer_expires_at"]:
++        conn.execute("UPDATE waitlist_entries SET status = 'expired' WHERE id = %s", (entry_id,))
++        _release_offer(conn, entry_id)
++        _advance(conn, row["instrument_id"], row["start_at"], row["end_at"], now)
++        conn.commit()
++        raise ApiError(409, "offer_expired", "邀约已过期，已递补下一条候补")
++    if row["status"] != "offered":
++        raise ApiError(409, "not_offered", "该候补条目当前没有有效邀约")
++    payload = type("WaitlistBooking", (), {
++        "instrument_id": row["instrument_id"],
++        "rotor_ids": list(row["rotor_ids"] or []),
++        "start_at": row["start_at"],
++        "end_at": row["end_at"],
++        "billing_account": row["billing_account"],
++    })()
++    booking = bookings.create_booking(conn, user, payload, offer_entry_id=entry_id)
++    conn.execute(
++        "UPDATE waitlist_entries SET status = 'accepted', accepted_booking_id = %s WHERE id = %s",
++        (booking["id"], entry_id),
++    )
++    return booking
++
++
++def advance_after_cancel(conn, instrument_id: int, win_start: datetime, win_end: datetime) -> None:
++    now = utcnow()
++    _lock(conn)
++    windows = _expire_due(conn, now)
++    _advance_expired(conn, windows, now)
++    _advance(conn, instrument_id, win_start, win_end, now)
+diff --git a/frontend/package-lock.json b/frontend/package-lock.json
+index 2b5865f..9f69fd9 100644
+--- a/frontend/package-lock.json
++++ b/frontend/package-lock.json
+@@ -1,11 +1,11 @@
+ {
+-  "name": "labslot-frontend-starter",
++  "name": "labslot-frontend",
+   "version": "1.0.0",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+-      "name": "labslot-frontend-starter",
++      "name": "labslot-frontend",
+       "version": "1.0.0",
+       "dependencies": {
+         "react": "^18.3.1",
+diff --git a/frontend/package.json b/frontend/package.json
+index 1378b61..7d7b6bd 100644
+--- a/frontend/package.json
++++ b/frontend/package.json
+@@ -1,5 +1,5 @@
+ {
+-  "name": "labslot-frontend-starter",
++  "name": "labslot-frontend",
+   "private": true,
+   "version": "1.0.0",
+   "type": "module",
+diff --git a/frontend/src/App.tsx b/frontend/src/App.tsx
+index 8c4f4a3..ccd973f 100644
+--- a/frontend/src/App.tsx
++++ b/frontend/src/App.tsx
+@@ -4,6 +4,8 @@ import { BookingsPage } from './pages/BookingsPage';
+ import { InstrumentDetailPage } from './pages/InstrumentDetailPage';
+ import { InstrumentsPage } from './pages/InstrumentsPage';
+ import { LoginPage } from './pages/LoginPage';
++import { TeamPage } from './pages/TeamPage';
++import { WaitlistPage } from './pages/WaitlistPage';
+ 
+ export function App() {
+   return (
+@@ -14,6 +16,8 @@ export function App() {
+         <Route path="/instruments" element={<InstrumentsPage />} />
+         <Route path="/instruments/:id" element={<InstrumentDetailPage />} />
+         <Route path="/bookings" element={<BookingsPage />} />
++        <Route path="/team" element={<TeamPage />} />
++        <Route path="/waitlist" element={<WaitlistPage />} />
+       </Route>
+       <Route path="*" element={<Navigate to="/instruments" replace />} />
+     </Routes>
+diff --git a/frontend/src/components/Layout.tsx b/frontend/src/components/Layout.tsx
+index b4162ce..651c357 100644
+--- a/frontend/src/components/Layout.tsx
++++ b/frontend/src/components/Layout.tsx
+@@ -40,6 +40,12 @@ export function Layout() {
+           <NavLink to="/bookings" className={navClass}>
+             我的预约
+           </NavLink>
++          <NavLink to="/team" className={navClass}>
++            课题组
++          </NavLink>
++          <NavLink to="/waitlist" className={navClass}>
++            候补
++          </NavLink>
+         </nav>
+         <div className="userbox">
+           <span className="user-name">{displayName}</span>
+diff --git a/frontend/src/pages/BookingsPage.tsx b/frontend/src/pages/BookingsPage.tsx
+index d2a48d5..430d29c 100644
+--- a/frontend/src/pages/BookingsPage.tsx
++++ b/frontend/src/pages/BookingsPage.tsx
+@@ -3,8 +3,9 @@ import { api } from '../api';
+ import { ErrorAlert } from '../components/ErrorAlert';
+ import type { Booking } from '../types';
+ import {
+-  bookingPriceCents,
++  accountLabel,
+   bookingStatusLabel,
++  bookingTotalCents,
+   errorMessage,
+   formatUtc,
+   listFrom,
+@@ -72,7 +73,7 @@ export function BookingsPage() {
+     <section aria-labelledby="bookings-title">
+       <header className="page-head">
+         <h1 id="bookings-title">我的预约</h1>
+-        <p className="muted">查看并取消自己的仪器预约。</p>
++        <p className="muted">查看预约状态、逐段账单与退款。</p>
+       </header>
+ 
+       <ErrorAlert message={error} />
+@@ -91,12 +92,13 @@ export function BookingsPage() {
+       ) : (
+         <div className="stack">
+           {bookings.map((booking) => {
+-            const price = bookingPriceCents(booking);
++            const total = bookingTotalCents(booking);
++            const segments = Array.isArray(booking.bill_segments) ? booking.bill_segments : [];
+             const isCancelled = booking.status === 'cancelled';
+             const refundedAmount =
+               typeof booking.refunded_cents === 'number'
+                 ? booking.refunded_cents
+-                : refunds[booking.id] ?? price;
++                : refunds[booking.id] ?? total;
+             return (
+               <article
+                 key={booking.id}
+@@ -110,6 +112,7 @@ export function BookingsPage() {
+                     {bookingStatusLabel(booking.status)}
+                   </span>
+                 </header>
++
+                 <dl className="detail-grid">
+                   {booking.start_at && (
+                     <div>
+@@ -124,13 +127,45 @@ export function BookingsPage() {
+                     </div>
+                   )}
+                   <div>
+-                    <dt>价格</dt>
+-                    <dd>{price} 分</dd>
++                    <dt>总价</dt>
++                    <dd data-testid="booking-total">{total} 分</dd>
++                  </div>
++                  <div>
++                    <dt>支付账户</dt>
++                    <dd>{accountLabel(booking.billing_account)}</dd>
+                   </div>
++                  {Array.isArray(booking.rotor_ids) && booking.rotor_ids.length > 0 && (
++                    <div>
++                      <dt>所需转子</dt>
++                      <dd>{booking.rotor_ids.map((rotorId) => `#${rotorId}`).join('、')}</dd>
++                    </div>
++                  )}
++                  {booking.price_version && (
++                    <div>
++                      <dt>价目版本</dt>
++                      <dd>v{booking.price_version.version_no}</dd>
++                    </div>
++                  )}
+                 </dl>
++
+                 {isCancelled && (
+-                  <p className="refund-line">已退款 {refundedAmount} 分</p>
++                  <p className="refund-line">退款金额：{refundedAmount} 分</p>
+                 )}
++
++                {segments.length > 0 && (
++                  <div className="bill">
++                    <h3>分段账单</h3>
++                    <ul className="plain-list bill-list">
++                      {segments.map((segment, index) => (
++                        <li key={`${segment.start_at}-${index}`} data-testid="bill-segment">
++                          金额 {segment.amount_cents} 分 · 半小时数 {segment.half_units} · {formatUtc(segment.start_at)}{' '}
++                          – {formatUtc(segment.end_at)}（{segment.seconds} 秒）
++                        </li>
++                      ))}
++                    </ul>
++                  </div>
++                )}
++
+                 {booking.status === 'active' && (
+                   <div className="actions">
+                     <button
+diff --git a/frontend/src/pages/InstrumentDetailPage.tsx b/frontend/src/pages/InstrumentDetailPage.tsx
+index e2cafd5..b2e1aba 100644
+--- a/frontend/src/pages/InstrumentDetailPage.tsx
++++ b/frontend/src/pages/InstrumentDetailPage.tsx
+@@ -1,51 +1,132 @@
+-import { useEffect, useState, type FormEvent } from 'react';
++import { useEffect, useMemo, useState, type FormEvent } from 'react';
+ import { Link, useNavigate, useParams } from 'react-router-dom';
+ import { api } from '../api';
+ import { ErrorAlert } from '../components/ErrorAlert';
+-import type { Instrument } from '../types';
++import type { Instrument, PriceVersion, Quote } from '../types';
+ import {
+   errorMessage,
++  formatUtc,
+   instrumentCategory,
+   instrumentCode,
+-  instrumentHourlyPrice,
++  instrumentHalfHourPrice,
+   instrumentName,
++  listFrom,
++  requiredRotorsOf,
+ } from '../utilities';
+ 
++const QUOTE_DEBOUNCE_MS = 180;
++
+ export function InstrumentDetailPage() {
+   const params = useParams<{ id: string }>();
+   const instrumentParam = params.id ?? '';
+   const navigate = useNavigate();
+   const [instrument, setInstrument] = useState<Instrument | null>(null);
++  const [prices, setPrices] = useState<PriceVersion[]>([]);
++  const [pricesFailed, setPricesFailed] = useState(false);
+   const [loading, setLoading] = useState(true);
+   const [error, setError] = useState<string | null>(null);
+   const [startAt, setStartAt] = useState('');
+   const [endAt, setEndAt] = useState('');
+-  const [submitting, setSubmitting] = useState(false);
++  const [account, setAccount] = useState<'personal' | 'team'>('personal');
++  const [selectedRotorIds, setSelectedRotorIds] = useState<number[]>([]);
++  const [pendingAction, setPendingAction] = useState<'booking' | 'waitlist' | null>(null);
++  const [quote, setQuote] = useState<Quote | null>(null);
++  const [quoteError, setQuoteError] = useState<string | null>(null);
++  const [quoteLoading, setQuoteLoading] = useState(false);
+ 
+   useEffect(() => {
+     let alive = true;
+     setLoading(true);
+     setError(null);
+     setInstrument(null);
++    setPrices([]);
++    setPricesFailed(false);
+     setStartAt('');
+     setEndAt('');
++    setAccount('personal');
++    setSelectedRotorIds([]);
++    setQuote(null);
++    setQuoteError(null);
++    setQuoteLoading(false);
++
+     void (async () => {
+       try {
+         const data = await api<Instrument>(`/api/instruments/${encodeURIComponent(instrumentParam)}`);
+-        if (alive) setInstrument(data);
++        if (!alive) return;
++        setInstrument(data);
++        setSelectedRotorIds(requiredRotorsOf(data).map((rotor) => rotor.id));
+       } catch (err) {
+         if (alive) setError(errorMessage(err));
+       } finally {
+         if (alive) setLoading(false);
+       }
+     })();
++
++    void (async () => {
++      try {
++        const data = await api<unknown>(`/api/instruments/${encodeURIComponent(instrumentParam)}/prices`);
++        if (!alive) return;
++        const list = listFrom<PriceVersion>(data, ['prices', 'price_versions', 'versions'])
++          .filter((item) => item && item.version_no != null)
++          .sort((a, b) => Number(a.version_no) - Number(b.version_no));
++        setPrices(list);
++      } catch (err) {
++        if (!alive) return;
++        setPricesFailed(true);
++        setError(errorMessage(err));
++      }
++    })();
++
+     return () => {
+       alive = false;
+     };
+   }, [instrumentParam]);
+ 
+-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+-    event.preventDefault();
++  useEffect(() => {
++    const start = startAt.trim();
++    const end = endAt.trim();
++    setQuote(null);
++    setQuoteError(null);
++    if (instrument === null || start === '' || end === '') {
++      setQuoteLoading(false);
++      return;
++    }
++    let cancelled = false;
++    setQuoteLoading(true);
++    const timer = window.setTimeout(() => {
++      const query = new URLSearchParams({ start_at: start, end_at: end }).toString();
++      void (async () => {
++        try {
++          const data = await api<Quote>(
++            `/api/instruments/${encodeURIComponent(String(instrument.id))}/quote?${query}`,
++          );
++          if (!cancelled) {
++            setQuote(data);
++            setQuoteError(null);
++          }
++        } catch (err) {
++          if (!cancelled) {
++            setQuote(null);
++            setQuoteError(errorMessage(err));
++          }
++        } finally {
++          if (!cancelled) setQuoteLoading(false);
++        }
++      })();
++    }, QUOTE_DEBOUNCE_MS);
++    return () => {
++      cancelled = true;
++      window.clearTimeout(timer);
++    };
++  }, [startAt, endAt, instrument]);
++
++  const rotors = useMemo(() => (instrument ? requiredRotorsOf(instrument) : []), [instrument]);
++
++  function toggleRotor(id: number) {
++    setSelectedRotorIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
++  }
++
++  async function submit(kind: 'booking' | 'waitlist') {
+     if (!instrument) return;
+     setError(null);
+     const start = startAt.trim();
+@@ -54,20 +135,34 @@ export function InstrumentDetailPage() {
+       setError('请填写开始时间和结束时间（UTC）');
+       return;
+     }
+-    setSubmitting(true);
++    setPendingAction(kind);
++    const payload = {
++      instrument_id: Number(instrument.id),
++      rotor_ids: selectedRotorIds,
++      start_at: start,
++      end_at: end,
++      billing_account: account,
++    };
+     try {
+-      await api<unknown>('/api/bookings', {
+-        method: 'POST',
+-        json: { instrument_id: Number(instrument.id), start_at: start, end_at: end },
+-      });
+-      navigate('/bookings');
++      if (kind === 'booking') {
++        await api<unknown>('/api/bookings', { method: 'POST', json: payload });
++        navigate('/bookings');
++      } else {
++        await api<unknown>('/api/waitlist', { method: 'POST', json: payload });
++        navigate('/waitlist');
++      }
+     } catch (err) {
+       setError(errorMessage(err));
+     } finally {
+-      setSubmitting(false);
++      setPendingAction(null);
+     }
+   }
+ 
++  function handleBookingSubmit(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault();
++    void submit('booking');
++  }
++
+   if (loading) {
+     return (
+       <section>
+@@ -95,7 +190,7 @@ export function InstrumentDetailPage() {
+     );
+   }
+ 
+-  const hourlyPrice = instrumentHourlyPrice(instrument);
++  const halfHourPrice = instrumentHalfHourPrice(instrument);
+ 
+   return (
+     <section aria-labelledby="instrument-title">
+@@ -108,18 +203,35 @@ export function InstrumentDetailPage() {
+           编码：{instrumentCode(instrument)} · 类别：{instrumentCategory(instrument) || '—'}
+         </p>
+         <p className="price-line">
+-          当前小时价格：
++          当前半小时价格：
+           <span className="price" data-testid="instrument-price">
+-            {hourlyPrice !== undefined ? `${hourlyPrice} 分` : '暂未定价'}
++            {halfHourPrice !== undefined ? `${halfHourPrice} 分` : '暂未定价'}
+           </span>
+         </p>
+       </header>
+ 
+-      <ErrorAlert message={error} />
++      <ErrorAlert message={error ?? quoteError} />
++
++      <section className="card">
++        <h2>必需转子</h2>
++        {rotors.length === 0 ? (
++          <p className="muted" data-testid="required-rotors">
++            无必需转子
++          </p>
++        ) : (
++          <ul className="rotor-list" data-testid="required-rotors">
++            {rotors.map((rotor) => (
++              <li key={rotor.id}>
++                {rotor.code}
++                {rotor.name ? `（${rotor.name}）` : ''}
++              </li>
++            ))}
++          </ul>
++        )}
++      </section>
+ 
+-      <form className="card booking-form" onSubmit={(event) => void handleSubmit(event)} noValidate aria-label="预约表单">
++      <form className="card booking-form" onSubmit={handleBookingSubmit} noValidate aria-label="预约表单">
+         <h2>预约信息</h2>
+-        <p className="hint">开始与结束时间须为同一 UTC 自然日，格式 YYYY-MM-DDTHH:MM:SSZ。</p>
+         <div className="form-grid">
+           <div className="field">
+             <label htmlFor="booking-start">开始时间（UTC）</label>
+@@ -147,18 +259,103 @@ export function InstrumentDetailPage() {
+               autoComplete="off"
+             />
+           </div>
++          <div className="field">
++            <label htmlFor="booking-account">支付账户</label>
++            <select
++              id="booking-account"
++              data-testid="booking-account"
++              value={account}
++              onChange={(event) => setAccount(event.target.value === 'team' ? 'team' : 'personal')}
++            >
++              <option value="personal">个人账户</option>
++              <option value="team">课题组账户</option>
++            </select>
++          </div>
+         </div>
++
++        {rotors.length > 0 && (
++          <fieldset className="rotor-fieldset">
++            <legend>所需转子（必需）</legend>
++            <div className="check-list">
++              {rotors.map((rotor) => (
++                <label key={rotor.id} className="check-row" htmlFor={`rotor-${rotor.code}`}>
++                  <input
++                    id={`rotor-${rotor.code}`}
++                    data-testid={`rotor-checkbox-${rotor.code}`}
++                    type="checkbox"
++                    checked={selectedRotorIds.includes(rotor.id)}
++                    onChange={() => toggleRotor(rotor.id)}
++                  />
++                  <span>
++                    {rotor.code}
++                    {rotor.name ? `（${rotor.name}）` : ''}
++                  </span>
++                </label>
++              ))}
++            </div>
++          </fieldset>
++        )}
++
+         <div className="actions">
+           <button
+             type="submit"
+             className="btn btn-primary"
+             data-testid="booking-submit"
+-            disabled={submitting}
++            disabled={pendingAction !== null}
+           >
+             提交预约
+           </button>
++          <button
++            type="button"
++            className="btn btn-secondary"
++            data-testid="waitlist-submit"
++            onClick={() => void submit('waitlist')}
++            disabled={pendingAction !== null}
++          >
++            加入候补
++          </button>
+         </div>
+       </form>
++
++      <div className="quote-box" aria-live="polite">
++        <p className="quote-line" data-testid="quote-total">
++          预估总价：{quote ? `${quote.total_cents} 分` : '—'}
++        </p>
++        {quoteLoading && <p className="hint">正在计算预估价…</p>}
++        {quote && Array.isArray(quote.bill_segments) && quote.bill_segments.length > 0 && (
++          <ul className="plain-list small">
++            {quote.bill_segments.map((segment, index) => (
++              <li key={`${segment.start_at}-${index}`}>
++                {formatUtc(segment.start_at)} – {formatUtc(segment.end_at)} · {segment.seconds} 秒 · {segment.half_units}{' '}
++                个半小时 · {segment.amount_cents} 分
++              </li>
++            ))}
++          </ul>
++        )}
++        {quote && quote.price_version && (
++          <p className="hint">
++            适用价目：版本 {quote.price_version.version_no} · {quote.price_version.half_hour_price_cents} 分 / 半小时
++          </p>
++        )}
++      </div>
++
++      <section className="card">
++        <h2>价格版本历史</h2>
++        {pricesFailed ? (
++          <p className="muted">价格版本暂时无法加载。</p>
++        ) : prices.length === 0 ? (
++          <p className="muted">暂无价目版本。</p>
++        ) : (
++          <ul className="plain-list price-history">
++            {prices.map((price) => (
++              <li key={price.id ?? price.version_no}>
++                <strong>版本 {price.version_no}</strong> · {price.half_hour_price_cents} 分 / 半小时 · 生效时间{' '}
++                {formatUtc(price.effective_from)}
++              </li>
++            ))}
++          </ul>
++        )}
++      </section>
+     </section>
+   );
+ }
+diff --git a/frontend/src/pages/InstrumentsPage.tsx b/frontend/src/pages/InstrumentsPage.tsx
+index 5307196..8cc3bae 100644
+--- a/frontend/src/pages/InstrumentsPage.tsx
++++ b/frontend/src/pages/InstrumentsPage.tsx
+@@ -7,7 +7,7 @@ import {
+   errorMessage,
+   instrumentCategory,
+   instrumentCode,
+-  instrumentHourlyPrice,
++  instrumentHalfHourPrice,
+   instrumentName,
+   listFrom,
+ } from '../utilities';
+@@ -16,15 +16,25 @@ interface Filters {
+   category: string;
+   minPrice: string;
+   maxPrice: string;
++  availableFrom: string;
++  availableTo: string;
+ }
+ 
+-const EMPTY_FILTERS: Filters = { category: '', minPrice: '', maxPrice: '' };
++const EMPTY_FILTERS: Filters = {
++  category: '',
++  minPrice: '',
++  maxPrice: '',
++  availableFrom: '',
++  availableTo: '',
++};
+ 
+ function buildQuery(filters: Filters): string {
+   const params = new URLSearchParams();
+   if (filters.category.trim() !== '') params.set('category', filters.category.trim());
+   if (filters.minPrice.trim() !== '') params.set('min_price_cents', filters.minPrice.trim());
+   if (filters.maxPrice.trim() !== '') params.set('max_price_cents', filters.maxPrice.trim());
++  if (filters.availableFrom.trim() !== '') params.set('available_from', filters.availableFrom.trim());
++  if (filters.availableTo.trim() !== '') params.set('available_to', filters.availableTo.trim());
+   const query = params.toString();
+   return query === '' ? '' : `?${query}`;
+ }
+@@ -70,7 +80,7 @@ export function InstrumentsPage() {
+     <section aria-labelledby="instruments-title">
+       <header className="page-head">
+         <h1 id="instruments-title">仪器列表</h1>
+-        <p className="muted">按类别与小时价格筛选可预约仪器。</p>
++        <p className="muted">按类别、价格与可用时段筛选公共仪器。</p>
+       </header>
+ 
+       <ErrorAlert message={error} />
+@@ -98,7 +108,11 @@ export function InstrumentsPage() {
+               value={form.minPrice}
+               onChange={update('minPrice')}
+ 
++              aria-describedby="filter-min-price-hint"
+             />
++            <span id="filter-min-price-hint" className="hint">
++              单位：分
++            </span>
+           </div>
+           <div className="field">
+             <label htmlFor="filter-max-price">最高价</label>
+@@ -110,6 +124,34 @@ export function InstrumentsPage() {
+               value={form.maxPrice}
+               onChange={update('maxPrice')}
+ 
++              aria-describedby="filter-max-price-hint"
++            />
++            <span id="filter-max-price-hint" className="hint">
++              单位：分
++            </span>
++          </div>
++          <div className="field">
++            <label htmlFor="filter-available-from">可用开始（UTC）</label>
++            <input
++              id="filter-available-from"
++              data-testid="filter-available-from"
++              type="text"
++              value={form.availableFrom}
++              onChange={update('availableFrom')}
++
++              spellCheck={false}
++            />
++          </div>
++          <div className="field">
++            <label htmlFor="filter-available-to">可用结束（UTC）</label>
++            <input
++              id="filter-available-to"
++              data-testid="filter-available-to"
++              type="text"
++              value={form.availableTo}
++              onChange={update('availableTo')}
++
++              spellCheck={false}
+             />
+           </div>
+         </div>
+@@ -130,7 +172,7 @@ export function InstrumentsPage() {
+         <div className="card-grid">
+           {instruments.map((instrument) => {
+             const code = instrumentCode(instrument);
+-            const hourlyPrice = instrumentHourlyPrice(instrument);
++            const halfHourPrice = instrumentHalfHourPrice(instrument);
+             return (
+               <article
+                 key={instrument.id}
+@@ -143,12 +185,12 @@ export function InstrumentsPage() {
+                 <p className="meta">类别：{instrumentCategory(instrument) || '—'}</p>
+                 <p className="price-line">
+                   <span className="price" data-testid="instrument-price">
+-                    {hourlyPrice !== undefined ? `${hourlyPrice} 分` : '暂未定价'}
++                    {halfHourPrice !== undefined ? `${halfHourPrice} 分` : '暂未定价'}
+                   </span>
+-                  <span className="muted"> / 小时</span>
++                  <span className="muted"> / 半小时</span>
+                 </p>
+                 <Link className="btn btn-primary" to={`/instruments/${instrument.id}`}>
+-                  查看详情
++                  预约
+                 </Link>
+               </article>
+             );
+diff --git a/frontend/src/pages/TeamPage.tsx b/frontend/src/pages/TeamPage.tsx
+new file mode 100644
+index 0000000..0dfbe75
+--- /dev/null
++++ b/frontend/src/pages/TeamPage.tsx
+@@ -0,0 +1,401 @@
++import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
++import { ApiError, api } from '../api';
++import { useAuth } from '../auth';
++import { ErrorAlert } from '../components/ErrorAlert';
++import type { Authorization, TeamAccount, TeamMember } from '../types';
++import {
++  detectTeamRole,
++  embeddedMembers,
++  errorMessage,
++  formatUtc,
++  mergeMembers,
++  normalizeAccount,
++  normalizeAuthorizations,
++  normalizeMembers,
++  resolveAuthorizationUsername,
++} from '../utilities';
++
++export function TeamPage() {
++  const { user } = useAuth();
++  const [account, setAccount] = useState<TeamAccount | null>(null);
++  const [authorizations, setAuthorizations] = useState<Authorization[]>([]);
++  const [members, setMembers] = useState<TeamMember[]>([]);
++  const [loading, setLoading] = useState(true);
++  const [noTeam, setNoTeam] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const [notice, setNotice] = useState<string | null>(null);
++  const [selectedMemberId, setSelectedMemberId] = useState('');
++  const [authFrom, setAuthFrom] = useState('');
++  const [authUntil, setAuthUntil] = useState('');
++  const [topupAmount, setTopupAmount] = useState('');
++  const [pending, setPending] = useState<string | null>(null);
++
++  const loadTeam = useCallback(async () => {
++    setLoading(true);
++    setError(null);
++    setNotice(null);
++    setNoTeam(false);
++
++    let rawAccount: unknown;
++    try {
++      rawAccount = await api<unknown>('/api/team/account');
++    } catch (err) {
++      if (err instanceof ApiError && err.status === 403) {
++        setNoTeam(true);
++        setAccount(null);
++        setAuthorizations([]);
++        setMembers([]);
++        setLoading(false);
++        return;
++      }
++      setError(errorMessage(err));
++      setLoading(false);
++      return;
++    }
++
++    const accountData = normalizeAccount(rawAccount);
++    setAccount(accountData);
++    let memberList = mergeMembers(embeddedMembers(rawAccount), embeddedMembers(user));
++    let authList: Authorization[] = [];
++
++    try {
++      const rawAuth = await api<unknown>('/api/team/authorizations');
++      authList = normalizeAuthorizations(rawAuth);
++      setAuthorizations(authList);
++      memberList = mergeMembers(memberList, embeddedMembers(rawAuth));
++    } catch (err) {
++      setError(errorMessage(err));
++    }
++
++    const roleHint = detectTeamRole(user, accountData, authList, memberList);
++    if (roleHint !== 'member') {
++      try {
++        const rawMembers = await api<unknown>('/api/team/members');
++        memberList = mergeMembers(memberList, normalizeMembers(rawMembers), embeddedMembers(rawMembers));
++      } catch (err) {
++        if (!(err instanceof ApiError) || ![401, 403, 404, 405].includes(err.status)) {
++          setError(errorMessage(err));
++        }
++      }
++    }
++
++    setMembers(memberList);
++    setLoading(false);
++  }, [user]);
++
++  useEffect(() => {
++    void loadTeam();
++  }, [loadTeam]);
++
++  useEffect(() => {
++    if (members.length === 0) return;
++    setSelectedMemberId((prev) => {
++      if (prev !== '' && members.some((member) => String(member.id) === prev)) return prev;
++      const preferred = members.find((member) => Number(member.id) !== Number(user?.id)) ?? members[0];
++      return String(preferred.id);
++    });
++  }, [members, user?.id]);
++
++  const role = useMemo(
++    () => detectTeamRole(user, account, authorizations, members),
++    [user, account, authorizations, members],
++  );
++  const canManage = role === 'leader';
++
++  const reloadAuthorizations = useCallback(async () => {
++    const raw = await api<unknown>('/api/team/authorizations');
++    setAuthorizations(normalizeAuthorizations(raw));
++    const embedded = embeddedMembers(raw);
++    if (embedded.length > 0) setMembers((prev) => mergeMembers(prev, embedded));
++  }, []);
++
++  async function handleAuthorize(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault();
++    setError(null);
++    setNotice(null);
++    if (selectedMemberId === '') {
++      setError('请选择成员');
++      return;
++    }
++    const from = authFrom.trim();
++    const until = authUntil.trim();
++    if (from === '' || until === '') {
++      setError('请填写授权开始和结束时间（UTC）');
++      return;
++    }
++    setPending('authorize');
++    try {
++      await api<unknown>('/api/team/authorizations', {
++        method: 'POST',
++        json: {
++          member_id: Number(selectedMemberId),
++          authorized_from: from,
++          authorized_until: until,
++        },
++      });
++      await reloadAuthorizations();
++      setNotice('授权已创建。');
++      setAuthFrom('');
++      setAuthUntil('');
++    } catch (err) {
++      setError(errorMessage(err));
++    } finally {
++      setPending(null);
++    }
++  }
++
++  async function revokeAuthorization(id: number) {
++    setError(null);
++    setNotice(null);
++    setPending(`revoke-${id}`);
++    try {
++      await api<unknown>(`/api/team/authorizations/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
++      await reloadAuthorizations();
++      setNotice('授权已撤销。');
++    } catch (err) {
++      setError(errorMessage(err));
++    } finally {
++      setPending(null);
++    }
++  }
++
++  async function handleTopup(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault();
++    setError(null);
++    setNotice(null);
++    const raw = topupAmount.trim();
++    if (raw === '') {
++      setError('请输入充值金额（分）');
++      return;
++    }
++    const amount = Number(raw);
++    if (!Number.isFinite(amount)) {
++      setError('请输入有效的充值金额（分）');
++      return;
++    }
++    setPending('topup');
++    try {
++      const response = await api<unknown>('/api/team/account/topup', {
++        method: 'POST',
++        json: { amount_cents: amount },
++      });
++      const updated = normalizeAccount(response);
++      setAccount((prev) => {
++        const base = prev ?? {};
++        if (!updated) return base;
++        return {
++          ...base,
++          ...updated,
++          team_id: updated.team_id ?? base.team_id ?? null,
++          balance_cents: updated.balance_cents ?? base.balance_cents ?? null,
++        };
++      });
++      setTopupAmount('');
++      setNotice('充值成功。');
++    } catch (err) {
++      setError(errorMessage(err));
++    } finally {
++      setPending(null);
++    }
++  }
++
++  const teamName =
++    account?.team_name ?? account?.name ?? (user?.team && typeof user.team === 'object' ? user.team.name : undefined);
++
++  return (
++    <section aria-labelledby="team-title">
++      <header className="page-head">
++        <h1 id="team-title">课题组</h1>
++        <p className="muted">管理课题组预充值账户与成员预约授权。</p>
++      </header>
++
++      {loading ? (
++        <p className="page-state" role="status">
++          加载中…
++        </p>
++      ) : noTeam ? (
++        <div className="card empty-card">
++          <p>您目前尚未加入任何课题组，暂无课题组账户与授权信息。</p>
++        </div>
++      ) : !account ? (
++        <ErrorAlert message={error ?? '课题组账户加载失败'} />
++      ) : (
++        <>
++          <ErrorAlert message={error} />
++          {notice && (
++            <p className="success-alert" role="status">
++              {notice}
++            </p>
++          )}
++
++          <section className="card team-summary">
++            <h2>{teamName ?? (account.team_id != null ? `课题组 #${account.team_id}` : '课题组账户')}</h2>
++            <p className="balance-line">
++              账户余额：
++              <strong data-testid="team-balance">
++                {account.balance_cents != null ? `${account.balance_cents} 分` : '—'}
++              </strong>
++            </p>
++            {role === 'leader' ? (
++              <p className="hint">您是课题组负责人，可管理成员授权与账户充值。</p>
++            ) : (
++              <p className="hint">
++                仅可查看自己的授权信息。
++                {role === null ? '当前账号仅有只读权限。' : ''}
++              </p>
++            )}
++          </section>
++
++          {canManage && (
++            <div className="team-manage">
++              <section className="card">
++                <h2>新增授权</h2>
++                <form onSubmit={(event) => void handleAuthorize(event)} noValidate aria-label="新增授权">
++                  <div className="form-grid">
++                    <div className="field">
++                      <label htmlFor="authorization-member">成员</label>
++                      <select
++                        id="authorization-member"
++                        data-testid="authorization-member"
++                        value={selectedMemberId}
++                        onChange={(event) => setSelectedMemberId(event.target.value)}
++                      >
++                        {members.length === 0 && <option value="">暂无可选成员</option>}
++                        {members.map((member) => (
++                          <option key={member.id} value={String(member.id)}>
++                            {member.username}
++                          </option>
++                        ))}
++                      </select>
++                    </div>
++                    <div className="field">
++                      <label htmlFor="authorization-from">授权开始（UTC）</label>
++                      <input
++                        id="authorization-from"
++                        data-testid="authorization-from"
++                        type="text"
++                        value={authFrom}
++                        onChange={(event) => setAuthFrom(event.target.value)}
++
++                        spellCheck={false}
++                        autoComplete="off"
++                      />
++                    </div>
++                    <div className="field">
++                      <label htmlFor="authorization-until">授权结束（UTC）</label>
++                      <input
++                        id="authorization-until"
++                        data-testid="authorization-until"
++                        type="text"
++                        value={authUntil}
++                        onChange={(event) => setAuthUntil(event.target.value)}
++
++                        spellCheck={false}
++                        autoComplete="off"
++                      />
++                    </div>
++                  </div>
++                  <div className="actions">
++                    <button
++                      type="submit"
++                      className="btn btn-primary"
++                      data-testid="authorization-submit"
++                      disabled={pending === 'authorize'}
++                    >
++                      授权
++                    </button>
++                  </div>
++                </form>
++              </section>
++
++              <section className="card">
++                <h2>账户充值</h2>
++                <form onSubmit={(event) => void handleTopup(event)} noValidate aria-label="账户充值">
++                  <div className="field">
++                    <label htmlFor="topup-amount">充值金额（分）</label>
++                    <input
++                      id="topup-amount"
++                      data-testid="topup-amount"
++                      type="text"
++                      inputMode="numeric"
++                      value={topupAmount}
++                      onChange={(event) => setTopupAmount(event.target.value)}
++
++                      autoComplete="off"
++                    />
++                  </div>
++                  <div className="actions">
++                    <button
++                      type="submit"
++                      className="btn btn-primary"
++                      data-testid="topup-submit"
++                      disabled={pending === 'topup'}
++                    >
++                      充值
++                    </button>
++                  </div>
++                </form>
++              </section>
++            </div>
++          )}
++
++          <section aria-labelledby="authorizations-title">
++            <h2 id="authorizations-title">授权列表</h2>
++            {authorizations.length === 0 ? (
++              <p className="empty-state">暂无未撤销的授权。</p>
++            ) : (
++              <div className="stack">
++                {authorizations.map((auth) => {
++                  const username = resolveAuthorizationUsername(auth, members, user);
++                  const revoked = auth.revoked_at != null;
++                  return (
++                    <article
++                      key={auth.id}
++                      className="card authorization-row"
++                      data-testid="authorization-row"
++                      data-member-username={username}
++                    >
++                      <header className="row-head">
++                        <h3>授权 #{auth.id}</h3>
++                        <span className={`status-pill ${revoked ? 'status-cancelled' : 'status-active'}`}>
++                          {revoked ? '已撤销' : '有效'}
++                        </span>
++                      </header>
++                      <dl className="detail-grid">
++                        <div>
++                          <dt>成员</dt>
++                          <dd>{username}</dd>
++                        </div>
++                        <div>
++                          <dt>开始时间</dt>
++                          <dd>{formatUtc(auth.authorized_from)}</dd>
++                        </div>
++                        <div>
++                          <dt>结束时间</dt>
++                          <dd>{formatUtc(auth.authorized_until)}</dd>
++                        </div>
++                      </dl>
++                      {!revoked && canManage && (
++                        <div className="actions">
++                          <button
++                            type="button"
++                            className="btn btn-danger btn-small"
++                            data-testid={`revoke-authorization-${auth.id}`}
++                            onClick={() => void revokeAuthorization(auth.id)}
++                            disabled={pending === `revoke-${auth.id}`}
++                          >
++                            撤销
++                          </button>
++                        </div>
++                      )}
++                    </article>
++                  );
++                })}
++              </div>
++            )}
++          </section>
++        </>
++      )}
++    </section>
++  );
++}
+diff --git a/frontend/src/pages/WaitlistPage.tsx b/frontend/src/pages/WaitlistPage.tsx
+new file mode 100644
+index 0000000..4f4b828
+--- /dev/null
++++ b/frontend/src/pages/WaitlistPage.tsx
+@@ -0,0 +1,278 @@
++import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
++import { Link } from 'react-router-dom';
++import { api } from '../api';
++import { ErrorAlert } from '../components/ErrorAlert';
++import type { Booking, WaitlistEntry } from '../types';
++import {
++  accountLabel,
++  bookingStatusLabel,
++  bookingTotalCents,
++  countdownText,
++  errorMessage,
++  formatUtc,
++  listFrom,
++  parseUtcMs,
++  waitlistStatusLabel,
++} from '../utilities';
++
++interface AcceptedInfo {
++  entryId: number;
++  booking: Booking;
++}
++
++function sortEntries(list: WaitlistEntry[]): WaitlistEntry[] {
++  return [...list].sort((a, b) => {
++    const aTime = parseUtcMs(a.created_at) ?? 0;
++    const bTime = parseUtcMs(b.created_at) ?? 0;
++    if (aTime !== bTime) return aTime - bTime;
++    return Number(a.id) - Number(b.id);
++  });
++}
++
++export function WaitlistPage() {
++  const [entries, setEntries] = useState<WaitlistEntry[]>([]);
++  const [loading, setLoading] = useState(true);
++  const [error, setError] = useState<string | null>(null);
++  const [pendingId, setPendingId] = useState<number | null>(null);
++  const [acceptedBooking, setAcceptedBooking] = useState<AcceptedInfo | null>(null);
++  const [now, setNow] = useState(() => Date.now());
++  const expiryTriggered = useRef<Set<number>>(new Set());
++
++  useEffect(() => {
++    const timer = window.setInterval(() => setNow(Date.now()), 1000);
++    return () => window.clearInterval(timer);
++  }, []);
++
++  const fetchEntries = useCallback(async (): Promise<WaitlistEntry[]> => {
++    const data = await api<unknown>('/api/waitlist');
++    const list = listFrom<WaitlistEntry>(data, ['waitlist', 'entries', 'items']).filter(
++      (item) => item && item.id != null,
++    );
++    return sortEntries(list);
++  }, []);
++
++  const load = useCallback(async () => {
++    try {
++      setEntries(await fetchEntries());
++    } catch (err) {
++      setError(errorMessage(err));
++    } finally {
++      setLoading(false);
++    }
++  }, [fetchEntries]);
++
++  useEffect(() => {
++    void load();
++  }, [load]);
++
++  const expiredOfferedIds = useMemo(() => {
++    const result: number[] = [];
++    for (const entry of entries) {
++      if (entry.status !== 'offered') continue;
++      const expiresAt = parseUtcMs(entry.offer_expires_at);
++      if (expiresAt !== undefined && now >= expiresAt) result.push(entry.id);
++    }
++    return result;
++  }, [entries, now]);
++
++  useEffect(() => {
++    const fresh = expiredOfferedIds.filter((id) => !expiryTriggered.current.has(id));
++    if (fresh.length === 0) return;
++    for (const id of fresh) expiryTriggered.current.add(id);
++    void load();
++  }, [expiredOfferedIds, load]);
++
++  async function acceptOffer(id: number) {
++    setError(null);
++    setPendingId(id);
++    try {
++      const booking = await api<Booking>(`/api/waitlist/${encodeURIComponent(String(id))}/accept`, {
++        method: 'POST',
++      });
++      setAcceptedBooking({ entryId: id, booking });
++      setEntries((prev) =>
++        prev.map((entry) =>
++          entry.id === id
++            ? { ...entry, status: 'accepted', accepted_booking_id: booking.id ?? entry.accepted_booking_id }
++            : entry,
++        ),
++      );
++      try {
++        setEntries(await fetchEntries());
++      } catch (err) {
++        setError(errorMessage(err));
++      }
++    } catch (err) {
++      setError(errorMessage(err));
++      try {
++        setEntries(await fetchEntries());
++      } catch {
++        // 保留原始错误信息。
++      }
++    } finally {
++      setPendingId(null);
++    }
++  }
++
++  async function cancelEntry(id: number) {
++    setError(null);
++    setPendingId(id);
++    try {
++      await api<unknown>(`/api/waitlist/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
++      try {
++        setEntries(await fetchEntries());
++      } catch (err) {
++        setError(errorMessage(err));
++      }
++    } catch (err) {
++      setError(errorMessage(err));
++      try {
++        setEntries(await fetchEntries());
++      } catch {
++        // 保留原始错误信息。
++      }
++    } finally {
++      setPendingId(null);
++    }
++  }
++
++  return (
++    <section aria-labelledby="waitlist-title">
++      <header className="page-head">
++        <h1 id="waitlist-title">我的候补</h1>
++        <p className="muted">候补递补按排队顺序进行，收到邀约后请在限时内接受。</p>
++      </header>
++
++      <ErrorAlert message={error} />
++
++      {acceptedBooking && (
++        <section className="card success-card" role="status" data-testid="accepted-booking">
++          <h2>已接受邀约</h2>
++          <p>
++            预约 #{acceptedBooking.booking.id} 已创建，总价 {bookingTotalCents(acceptedBooking.booking)} 分，状态{' '}
++            {bookingStatusLabel(acceptedBooking.booking.status ?? 'active')}。
++          </p>
++          {acceptedBooking.booking.start_at && acceptedBooking.booking.end_at && (
++            <p>
++              预约时间：{formatUtc(acceptedBooking.booking.start_at)} – {formatUtc(acceptedBooking.booking.end_at)}
++            </p>
++          )}
++          <div className="actions">
++            <Link className="btn btn-primary" to="/bookings">
++              查看我的预约
++            </Link>
++          </div>
++        </section>
++      )}
++
++      {loading ? (
++        <p className="page-state" role="status">
++          加载中…
++        </p>
++      ) : entries.length === 0 ? (
++        <p className="empty-state">暂无候补记录。</p>
++      ) : (
++        <div className="stack">
++          {entries.map((entry) => {
++            const expiresAt = parseUtcMs(entry.offer_expires_at);
++            const remainingMs = expiresAt !== undefined ? expiresAt - now : undefined;
++            const isOffered = entry.status === 'offered';
++            const offerExpiredLocally = isOffered && remainingMs !== undefined && remainingMs <= 0;
++            const displayStatus = offerExpiredLocally ? 'expired' : entry.status;
++            return (
++              <article
++                key={entry.id}
++                className="card waitlist-row"
++                data-testid="waitlist-row"
++                data-entry-id={entry.id}
++              >
++                <header className="row-head">
++                  <h2>候补 #{entry.id}</h2>
++                  <span className={`status-pill status-${displayStatus}`}>
++                    {waitlistStatusLabel(displayStatus)}
++                  </span>
++                </header>
++                <dl className="detail-grid">
++                  <div>
++                    <dt>时间</dt>
++                    <dd>
++                      {formatUtc(entry.start_at)} – {formatUtc(entry.end_at)}
++                    </dd>
++                  </div>
++                  <div>
++                    <dt>支付账户</dt>
++                    <dd>{accountLabel(entry.billing_account)}</dd>
++                  </div>
++                  {Array.isArray(entry.rotor_ids) && entry.rotor_ids.length > 0 && (
++                    <div>
++                      <dt>所需转子</dt>
++                      <dd>{entry.rotor_ids.map((rotorId) => `#${rotorId}`).join('、')}</dd>
++                    </div>
++                  )}
++                  <div>
++                    <dt>创建时间</dt>
++                    <dd>{formatUtc(entry.created_at)}</dd>
++                  </div>
++                </dl>
++
++                {isOffered && !offerExpiredLocally && (
++                  <div className="offer-box" data-testid="waitlist-offer">
++                    <p className="offer-title">已获得候补邀约，请在倒计时结束前接受。</p>
++                    <p className="offer-countdown-line">
++                      剩余时间：
++                      <span className="countdown" data-testid="offer-countdown">
++                        {remainingMs !== undefined ? countdownText(remainingMs) : '—'}
++                      </span>
++                    </p>
++                    <p className="hint">邀约截止：{formatUtc(entry.offer_expires_at)}</p>
++                    <div className="actions">
++                      <button
++                        type="button"
++                        className="btn btn-primary"
++                        data-testid={`accept-offer-${entry.id}`}
++                        onClick={() => void acceptOffer(entry.id)}
++                        disabled={pendingId === entry.id}
++                      >
++                        接受邀约
++                      </button>
++                      <button
++                        type="button"
++                        className="btn btn-secondary"
++                        data-testid={`cancel-waitlist-${entry.id}`}
++                        onClick={() => void cancelEntry(entry.id)}
++                        disabled={pendingId === entry.id}
++                      >
++                        取消候补
++                      </button>
++                    </div>
++                  </div>
++                )}
++
++                {entry.status === 'waiting' && (
++                  <div className="actions">
++                    <button
++                      type="button"
++                      className="btn btn-secondary"
++                      data-testid={`cancel-waitlist-${entry.id}`}
++                      onClick={() => void cancelEntry(entry.id)}
++                      disabled={pendingId === entry.id}
++                    >
++                      取消候补
++                    </button>
++                  </div>
++                )}
++
++                {entry.status === 'accepted' && entry.accepted_booking_id != null && (
++                  <p className="hint">
++                    已生成预约 #{entry.accepted_booking_id}。{' '}
++                    <Link to="/bookings">查看我的预约</Link>
++                  </p>
++                )}
++              </article>
++            );
++          })}
++        </div>
++      )}
++    </section>
++  );
++}
+diff --git a/frontend/src/styles.css b/frontend/src/styles.css
+index e42bd16..b7c309e 100644
+--- a/frontend/src/styles.css
++++ b/frontend/src/styles.css
+@@ -2,6 +2,7 @@
+   color-scheme: light;
+   --bg: #f4f6fb;
+   --surface: #ffffff;
++  --surface-muted: #f8fafc;
+   --text: #0f172a;
+   --muted: #64748b;
+   --border: #dbe3ef;
+@@ -55,6 +56,10 @@ h2 {
+   font-size: 19px;
+ }
+ 
++h3 {
++  font-size: 16px;
++}
++
+ p {
+   margin: 0 0 10px;
+ }
+@@ -69,12 +74,27 @@ a:hover {
+   text-decoration: underline;
+ }
+ 
++ul {
++  margin: 8px 0;
++  padding-left: 20px;
++}
++
++li {
++  margin: 4px 0;
++  overflow-wrap: anywhere;
++}
++
+ button,
+ input,
+ select {
+   font: inherit;
+ }
+ 
++img,
++svg {
++  max-width: 100%;
++}
++
+ :focus-visible {
+   outline: 3px solid #7aa2ff;
+   outline-offset: 2px;
+@@ -233,8 +253,12 @@ select {
+   color: var(--muted);
+ }
+ 
++.small {
++  font-size: 13px;
++}
++
+ .hint {
+-  margin: 4px 0 10px;
++  margin: 4px 0 0;
+   color: var(--muted);
+   font-size: 13px;
+   overflow-wrap: anywhere;
+@@ -315,6 +339,10 @@ select {
+   border-radius: var(--radius);
+ }
+ 
++.empty-card {
++  color: #334155;
++}
++
+ .login-page {
+   min-height: 100vh;
+   display: flex;
+@@ -357,7 +385,8 @@ select {
+   margin-bottom: 12px;
+ }
+ 
+-.field label {
++.field label,
++.label-text {
+   color: #334155;
+   font-size: 14px;
+   font-weight: 600;
+@@ -406,6 +435,48 @@ select {
+   margin-top: 14px;
+ }
+ 
++.rotor-fieldset {
++  min-width: 0;
++  margin: 8px 0 0;
++  padding: 0;
++  border: 0;
++}
++
++.rotor-fieldset legend {
++  margin-bottom: 8px;
++  padding: 0;
++  color: #334155;
++  font-size: 14px;
++  font-weight: 600;
++}
++
++.check-list {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px 18px;
++}
++
++.check-row {
++  display: inline-flex;
++  align-items: center;
++  gap: 8px;
++  min-width: 0;
++  cursor: pointer;
++  overflow-wrap: anywhere;
++}
++
++.field .check-row input[type='checkbox'],
++.check-row input[type='checkbox'] {
++  flex: none;
++  width: 18px;
++  height: 18px;
++  min-width: 0;
++  min-height: 0;
++  margin: 0;
++  padding: 0;
++  accent-color: var(--primary);
++}
++
+ .error-alert {
+   margin: 0 0 14px;
+   padding: 11px 14px;
+@@ -426,6 +497,35 @@ select {
+   overflow-wrap: anywhere;
+ }
+ 
++.rotor-list {
++  margin: 8px 0 0;
++  padding-left: 20px;
++}
++
++.quote-box {
++  margin: 0 0 16px;
++  padding: 12px 14px;
++  background: var(--surface-muted);
++  border: 1px solid var(--border);
++  border-radius: 10px;
++}
++
++.quote-line {
++  margin: 0 0 4px;
++  font-size: 17px;
++  font-weight: 700;
++  overflow-wrap: anywhere;
++}
++
++.plain-list {
++  margin: 8px 0 0;
++  padding-left: 20px;
++}
++
++.price-history {
++  margin-top: 4px;
++}
++
+ .breadcrumb {
+   margin: 0 0 10px;
+   font-size: 14px;
+@@ -440,7 +540,8 @@ select {
+   margin-bottom: 6px;
+ }
+ 
+-.row-head h2 {
++.row-head h2,
++.row-head h3 {
+   margin: 0;
+   overflow-wrap: anywhere;
+ }
+@@ -467,6 +568,26 @@ select {
+   background: #f1f5f9;
+ }
+ 
++.status-waiting {
++  color: #b45309;
++  background: #fff7e6;
++}
++
++.status-offered {
++  color: #067647;
++  background: #ecfdf3;
++}
++
++.status-accepted {
++  color: #1d4ed8;
++  background: #e8f1ff;
++}
++
++.status-expired {
++  color: #64748b;
++  background: #f1f5f9;
++}
++
+ .detail-grid {
+   display: grid;
+   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+@@ -496,6 +617,73 @@ select {
+   overflow-wrap: anywhere;
+ }
+ 
++.bill {
++  margin-top: 10px;
++}
++
++.bill h3 {
++  margin-bottom: 2px;
++  color: #475569;
++  font-size: 14px;
++}
++
++.bill-list {
++  margin-top: 4px;
++}
++
++.offer-box {
++  margin-top: 12px;
++  padding: 12px 14px;
++  background: #f6fef9;
++  border: 1px solid #a6f4c5;
++  border-radius: 10px;
++}
++
++.offer-title {
++  margin: 0 0 4px;
++  color: #067647;
++  font-weight: 700;
++  overflow-wrap: anywhere;
++}
++
++.offer-countdown-line {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: baseline;
++  gap: 4px;
++  margin: 0 0 2px;
++}
++
++.countdown {
++  color: #067647;
++  font-size: 22px;
++  font-variant-numeric: tabular-nums;
++  font-weight: 800;
++  letter-spacing: 0.04em;
++}
++
++.balance-line {
++  margin: 6px 0;
++  font-size: 16px;
++}
++
++.balance-line strong {
++  color: var(--primary-dark);
++  font-size: 21px;
++  overflow-wrap: anywhere;
++}
++
++.team-manage {
++  display: grid;
++  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
++  gap: 16px;
++  margin-bottom: 16px;
++}
++
++.team-manage .card {
++  margin-bottom: 0;
++}
++
+ @media (max-width: 640px) {
+   body {
+     font-size: 14px;
+@@ -542,6 +730,10 @@ select {
+     gap: 12px;
+   }
+ 
++  .team-manage {
++    grid-template-columns: 1fr;
++  }
++
+   .form-grid,
+   .detail-grid {
+     grid-template-columns: 1fr;
+diff --git a/frontend/src/types.ts b/frontend/src/types.ts
+index 347c718..562f388 100644
+--- a/frontend/src/types.ts
++++ b/frontend/src/types.ts
+@@ -4,19 +4,74 @@ export interface User {
+   display_name?: string;
+   role?: string;
+   personal_balance_cents?: number;
++  team_id?: number | null;
++  team_role?: string | null;
++  role_in_team?: string | null;
++  teamRole?: string | null;
++  roleInTeam?: string | null;
++  is_team_leader?: boolean;
++  isTeamLeader?: boolean;
++  is_leader?: boolean;
++  team?: {
++    id?: number;
++    name?: string;
++    role_in_team?: string | null;
++    roleInTeam?: string | null;
++    role?: string | null;
++    team_role?: string | null;
++    is_leader?: boolean;
++    members?: unknown;
++  } | null;
+   [key: string]: unknown;
+ }
+ 
++export interface Rotor {
++  id: number;
++  code: string;
++  name?: string;
++}
++
+ export interface Instrument {
+   id: number;
+   code?: string;
+   name?: string;
+   category?: string | { code?: string; name?: string } | null;
+   hourly_price_cents?: number;
++  half_hour_price_cents?: number;
++  current_half_hour_price_cents?: number;
+   current_hourly_price_cents?: number;
++  required_rotors?: unknown;
++  rotors?: unknown;
++  rotor_ids?: number[];
+   [key: string]: unknown;
+ }
+ 
++export interface PriceVersion {
++  id: number;
++  instrument_id?: number;
++  version_no: number;
++  effective_from: string;
++  half_hour_price_cents: number;
++  created_at?: string;
++  [key: string]: unknown;
++}
++
++export interface PriceVersionRef {
++  id?: number;
++  version_no: number;
++  half_hour_price_cents: number;
++  effective_from: string;
++}
++
++export interface BillSegment {
++  start_at: string;
++  end_at: string;
++  seconds: number;
++  half_units: number;
++  half_hour_price_cents: number;
++  amount_cents: number;
++}
++
+ export interface Booking {
+   id: number;
+   status: string;
+@@ -25,7 +80,72 @@ export interface Booking {
+   start_at?: string;
+   end_at?: string;
+   price_cents?: number | null;
++  total_cents?: number | null;
++  charged_cents?: number | null;
+   refunded_cents?: number | null;
++  billing_account?: string | null;
++  team_id?: number | null;
++  rotor_ids?: number[] | null;
++  price_version?: PriceVersionRef | null;
++  bill_segments?: BillSegment[] | null;
+   created_at?: string;
+   [key: string]: unknown;
+ }
++
++export interface Quote {
++  total_cents: number;
++  bill_segments?: BillSegment[];
++  price_version?: PriceVersionRef | null;
++  [key: string]: unknown;
++}
++
++export interface WaitlistEntry {
++  id: number;
++  status: string;
++  user_id?: number;
++  team_id?: number | null;
++  billing_account?: string | null;
++  instrument_id?: number;
++  rotor_ids?: number[] | null;
++  start_at?: string;
++  end_at?: string;
++  created_at?: string;
++  offered_at?: string | null;
++  offer_expires_at?: string | null;
++  accepted_booking_id?: number | null;
++  [key: string]: unknown;
++}
++
++export interface Authorization {
++  id: number;
++  team_id?: number | null;
++  user_id: number;
++  authorized_from: string;
++  authorized_until: string;
++  revoked_at?: string | null;
++  username?: string;
++  user?: { id?: number; username?: string; display_name?: string } | null;
++  member?: { id?: number; username?: string; display_name?: string } | null;
++  [key: string]: unknown;
++}
++
++export interface TeamAccount {
++  team_id?: number | null;
++  balance_cents?: number | null;
++  role_in_team?: string | null;
++  team_role?: string | null;
++  role?: string | null;
++  is_leader?: boolean;
++  is_team_leader?: boolean;
++  team_name?: string;
++  name?: string;
++  [key: string]: unknown;
++}
++
++export interface TeamMember {
++  id: number;
++  username: string;
++  display_name?: string;
++  role_in_team?: string;
++  [key: string]: unknown;
++}
+diff --git a/frontend/src/utilities.ts b/frontend/src/utilities.ts
+index 811c818..a787164 100644
+--- a/frontend/src/utilities.ts
++++ b/frontend/src/utilities.ts
+@@ -1,4 +1,4 @@
+-import type { Booking, Instrument } from './types';
++import type { Authorization, Booking, Instrument, Rotor, TeamAccount, TeamMember, User } from './types';
+ 
+ export function toNumber(value: unknown): number | undefined {
+   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+@@ -40,8 +40,70 @@ export function instrumentCategory(inst: Instrument): string {
+   return categoryText(inst.category);
+ }
+ 
+-export function instrumentHourlyPrice(inst: Instrument): number | undefined {
+-  return toNumber(inst.hourly_price_cents) ?? toNumber(inst.current_hourly_price_cents) ?? toNumber(inst.hourly_price);
++function halfPriceFromHourly(inst: Instrument): number | undefined {
++  const hourly =
++    toNumber(inst.hourly_price_cents) ??
++    toNumber(inst.current_hourly_price_cents) ??
++    toNumber(inst.hourly_price);
++  return hourly !== undefined ? Math.round(hourly / 2) : undefined;
++}
++
++export function instrumentHalfHourPrice(inst: Instrument): number | undefined {
++  return (
++    toNumber(inst.half_hour_price_cents) ??
++    toNumber(inst.current_half_hour_price_cents) ??
++    toNumber(inst.half_hour_price) ??
++    toNumber(inst.halfHourPriceCents) ??
++    halfPriceFromHourly(inst)
++  );
++}
++
++export function normalizeRotors(value: unknown): Rotor[] {
++  if (!Array.isArray(value)) return [];
++  const result: Rotor[] = [];
++  const seen = new Set<string>();
++  for (const raw of value) {
++    let id: number | undefined;
++    let code = '';
++    let name: string | undefined;
++    if (typeof raw === 'number') {
++      id = raw;
++      code = `ROT-${raw}`;
++    } else if (typeof raw === 'string') {
++      code = raw;
++    } else if (raw && typeof raw === 'object') {
++      const base = raw as Record<string, unknown>;
++      const nested = base.rotor && typeof base.rotor === 'object' ? (base.rotor as Record<string, unknown>) : {};
++      const merged: Record<string, unknown> = { ...nested, ...base };
++      id = toNumber(merged.id) ?? toNumber(merged.rotor_id) ?? toNumber(merged.rotorId);
++      code = toText(merged.code) ?? toText(merged.rotor_code) ?? toText(merged.rotorCode) ?? '';
++      name = toText(merged.name);
++    }
++    if (code === '') continue;
++    const key = `${id ?? 'x'}:${code}`;
++    if (seen.has(key)) continue;
++    seen.add(key);
++    result.push({ id: id ?? result.length + 1, code, name });
++  }
++  return result;
++}
++
++const ROTOR_LIST_KEYS = ['required_rotors', 'requiredRotors', 'rotors', 'instrument_rotors', 'rotor_list'];
++
++export function requiredRotorsOf(inst: Instrument): Rotor[] {
++  for (const key of ROTOR_LIST_KEYS) {
++    const rawList = inst[key];
++    if (!Array.isArray(rawList) || rawList.length === 0) continue;
++    const allStrings = rawList.every((item) => typeof item === 'string');
++    if (allStrings && Array.isArray(inst.rotor_ids) && inst.rotor_ids.length === rawList.length) {
++      const paired = rawList.map((code, index) => ({ id: inst.rotor_ids?.[index], code: String(code) }));
++      const normalized = normalizeRotors(paired);
++      if (normalized.length > 0) return normalized;
++    }
++    const normalized = normalizeRotors(rawList);
++    if (normalized.length > 0) return normalized;
++  }
++  return [];
+ }
+ 
+ export function listFrom<T>(data: unknown, keys: string[] = []): T[] {
+@@ -55,6 +117,185 @@ export function listFrom<T>(data: unknown, keys: string[] = []): T[] {
+   return [];
+ }
+ 
++export function mergeMembers(...lists: TeamMember[][]): TeamMember[] {
++  const map = new Map<number, TeamMember>();
++  for (const list of lists) {
++    for (const member of list) {
++      if (!member || !Number.isFinite(member.id) || member.username === '') continue;
++      const current = map.get(member.id);
++      if (!current) {
++        map.set(member.id, member);
++        continue;
++      }
++      const merged: TeamMember = { ...current };
++      for (const [key, value] of Object.entries(member)) {
++        if (value !== undefined && value !== null && value !== '') {
++          merged[key] = value;
++        }
++      }
++      map.set(member.id, merged);
++    }
++  }
++  return [...map.values()];
++}
++
++function normalizeMember(raw: unknown): TeamMember | null {
++  if (!raw || typeof raw !== 'object') return null;
++  const base = raw as Record<string, unknown>;
++  const nested = base.user && typeof base.user === 'object' ? (base.user as Record<string, unknown>) : {};
++  const merged: Record<string, unknown> = { ...nested, ...base };
++  const id =
++    toNumber(base.user_id) ?? toNumber(base.member_id) ?? toNumber(base.userId) ?? toNumber(base.id) ?? toNumber(nested.id);
++  const username = toText(merged.username) ?? toText(merged.user_name);
++  if (id === undefined || username === undefined) return null;
++  const role =
++    toText(merged.role_in_team) ?? toText(merged.roleInTeam) ?? toText(merged.team_role) ?? toText(merged.role);
++  return {
++    ...(merged as TeamMember),
++    id,
++    username,
++    display_name: toText(merged.display_name) ?? toText(merged.displayName) ?? toText(merged.name),
++    role_in_team: role,
++  };
++}
++
++export function normalizeMembers(raw: unknown): TeamMember[] {
++  const result: TeamMember[] = [];
++  for (const item of listFrom<unknown>(raw, ['members', 'team_members', 'teamMembers', 'items'])) {
++    const member = normalizeMember(item);
++    if (member) result.push(member);
++  }
++  return mergeMembers(result);
++}
++
++export function embeddedMembers(raw: unknown): TeamMember[] {
++  const found: TeamMember[] = [];
++  const visit = (value: unknown, depth: number): void => {
++    if (depth > 2 || !value || typeof value !== 'object') return;
++    if (Array.isArray(value)) {
++      found.push(...normalizeMembers(value));
++      return;
++    }
++    const obj = value as Record<string, unknown>;
++    for (const key of ['members', 'team_members', 'teamMembers', 'users']) {
++      if (Array.isArray(obj[key])) found.push(...normalizeMembers(obj[key]));
++    }
++    for (const key of ['team', 'account', 'data', 'team_account']) {
++      if (obj[key] && typeof obj[key] === 'object') visit(obj[key], depth + 1);
++    }
++  };
++  visit(raw, 0);
++  return mergeMembers(found);
++}
++
++export function normalizeAccount(raw: unknown): TeamAccount | null {
++  if (!raw || typeof raw !== 'object') return null;
++  let base = raw as Record<string, unknown>;
++  if (base.account && typeof base.account === 'object') {
++    base = { ...base, ...(base.account as Record<string, unknown>) };
++  }
++  return {
++    ...(base as TeamAccount),
++    team_id: toNumber(base.team_id) ?? toNumber(base.teamId) ?? toNumber(base.id) ?? null,
++    balance_cents: toNumber(base.balance_cents) ?? toNumber(base.balanceCents) ?? toNumber(base.balance) ?? null,
++  };
++}
++
++export function normalizeAuthorizations(raw: unknown): Authorization[] {
++  const result: Authorization[] = [];
++  for (const item of listFrom<unknown>(raw, ['authorizations', 'items'])) {
++    if (!item || typeof item !== 'object') continue;
++    const obj = item as Record<string, unknown>;
++    const nestedUser = obj.user && typeof obj.user === 'object' ? (obj.user as Record<string, unknown>) : {};
++    const nestedMember = obj.member && typeof obj.member === 'object' ? (obj.member as Record<string, unknown>) : {};
++    const nested: Record<string, unknown> = { ...nestedMember, ...nestedUser };
++    const id = toNumber(obj.id) ?? toNumber(obj.authorization_id);
++    const userId = toNumber(obj.user_id) ?? toNumber(obj.userId) ?? toNumber(nested.id);
++    const from = toText(obj.authorized_from) ?? toText(obj.authorizedFrom);
++    const until = toText(obj.authorized_until) ?? toText(obj.authorizedUntil);
++    if (id === undefined || userId === undefined || from === undefined || until === undefined) continue;
++    const username = toText(obj.username) ?? toText(obj.user_name) ?? toText(nested.username);
++    result.push({
++      ...(obj as unknown as Authorization),
++      id,
++      team_id: toNumber(obj.team_id) ?? toNumber(obj.teamId) ?? null,
++      user_id: userId,
++      authorized_from: from,
++      authorized_until: until,
++      revoked_at: obj.revoked_at === undefined || obj.revoked_at === null ? null : String(obj.revoked_at),
++      username,
++      user: obj.user as Authorization['user'],
++      member: obj.member as Authorization['member'],
++    });
++  }
++  result.sort((a, b) => a.id - b.id);
++  return result;
++}
++
++export function resolveAuthorizationUsername(auth: Authorization, members: TeamMember[], user: User | null): string {
++  return (
++    toText(auth.username) ??
++    toText(auth.user?.username) ??
++    toText(auth.member?.username) ??
++    members.find((member) => Number(member.id) === Number(auth.user_id))?.username ??
++    (user && Number(user.id) === Number(auth.user_id) ? user.username : undefined) ??
++    String(auth.user_id)
++  );
++}
++
++function parseTeamRole(value: unknown): 'leader' | 'member' | null {
++  if (typeof value !== 'string') return null;
++  const normalized = value.trim().toLowerCase();
++  if (['leader', 'owner', 'head', '负责人', '组长'].includes(normalized)) return 'leader';
++  if (['member', '普通成员', '成员'].includes(normalized)) return 'member';
++  return null;
++}
++
++export function detectTeamRole(
++  user: User | null,
++  account: TeamAccount | null,
++  authorizations: Authorization[],
++  members: TeamMember[],
++): 'leader' | 'member' | null {
++  const candidates: unknown[] = [];
++  if (user) {
++    candidates.push(
++      user.team_role,
++      user.role_in_team,
++      user.teamRole,
++      user.roleInTeam,
++      user.is_team_leader,
++      user.isTeamLeader,
++      user.is_leader,
++    );
++    const team = user.team && typeof user.team === 'object' ? user.team : null;
++    if (team) candidates.push(team.role_in_team, team.roleInTeam, team.role, team.team_role, team.is_leader);
++  }
++  if (account) {
++    candidates.push(
++      account.role_in_team,
++      account.team_role,
++      account.role,
++      account.is_leader,
++      account.is_team_leader,
++    );
++  }
++  for (const candidate of candidates) {
++    if (candidate === true) return 'leader';
++    const role = parseTeamRole(candidate);
++    if (role) return role;
++  }
++  if (user) {
++    const selfMember = members.find((member) => Number(member.id) === Number(user.id));
++    if (selfMember) {
++      const role = parseTeamRole(selfMember.role_in_team);
++      if (role) return role;
++    }
++    if (authorizations.some((auth) => Number(auth.user_id) !== Number(user.id))) return 'leader';
++  }
++  return null;
++}
++
+ export function formatUtc(value: string | null | undefined): string {
+   if (!value) return '—';
+   const date = new Date(value);
+@@ -65,6 +306,32 @@ export function formatUtc(value: string | null | undefined): string {
+   )}:${pad(date.getUTCSeconds())} UTC`;
+ }
+ 
++export function parseUtcMs(value: string | null | undefined): number | undefined {
++  if (!value) return undefined;
++  const ms = Date.parse(value);
++  return Number.isNaN(ms) ? undefined : ms;
++}
++
++export function countdownText(remainingMs: number): string {
++  const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
++  const minutes = Math.floor(totalSeconds / 60);
++  const seconds = totalSeconds % 60;
++  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
++}
++
++export function bookingTotalCents(booking: Booking): number {
++  if (typeof booking.total_cents === 'number') return booking.total_cents;
++  if (typeof booking.price_cents === 'number') return booking.price_cents;
++  if (typeof booking.charged_cents === 'number') return booking.charged_cents;
++  return 0;
++}
++
++export function accountLabel(value: string | null | undefined): string {
++  if (value === 'team') return '课题组账户';
++  if (value === 'personal') return '个人账户';
++  return value || '—';
++}
++
+ export function bookingStatusLabel(status: string): string {
+   switch (status) {
+     case 'active':
+@@ -76,6 +343,19 @@ export function bookingStatusLabel(status: string): string {
+   }
+ }
+ 
+-export function bookingPriceCents(booking: Booking): number {
+-  return typeof booking.price_cents === 'number' ? booking.price_cents : 0;
++export function waitlistStatusLabel(status: string): string {
++  switch (status) {
++    case 'waiting':
++      return '候补中';
++    case 'offered':
++      return '已收到邀约';
++    case 'accepted':
++      return '已接受';
++    case 'expired':
++      return '已过期';
++    case 'cancelled':
++      return '已取消';
++    default:
++      return status || '未知';
++  }
+ }

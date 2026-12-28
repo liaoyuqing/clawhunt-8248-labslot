@@ -1,0 +1,162 @@
+{
+  "schema": "labslot-ac1-manifest/v1",
+  "generated_at": "2026-12-28T17:48:43Z",
+  "repo_root": "<work>\\repo",
+  "result": "PASS",
+  "checks": {
+    "layout": {
+      "ok": true,
+      "detail": "layout complete; 6 mutant patch(es)"
+    },
+    "task_orders": {
+      "ok": true,
+      "detail": "C1, C2, C3, C4 sections are all defined in TASK.md"
+    },
+    "reference_patch_check": {
+      "ok": true,
+      "detail": "git apply --check is clean on a temporary copy of starter"
+    },
+    "starter_import": {
+      "ok": true,
+      "detail": "import app, app.main succeeded"
+    },
+    "verifier_independence": {
+      "ok": true,
+      "detail": "7 test modules contain no solution-path or application-import references"
+    }
+  },
+  "files": {
+    "TASK.md": {
+      "sha256": "52eef9fdda0efa90609fec4298cd41349db8fd12f64e2e7ba6d22b5566da413e",
+      "size": 23330
+    },
+    "reference/solution.patch": {
+      "sha256": "530ef3a5cdac23bb3716a88083cc5e17c8687559c6c220dbd5c71e727ea4b2ba",
+      "size": 130474
+    },
+    "alternate/solution.patch": {
+      "sha256": "c9789b16d7df64bbdf6ee4c987d31bb49a698341af4c32342198f1897a1c4206",
+      "size": 131164
+    },
+    "starter/backend/app/main.py": {
+      "sha256": "0f805f6064368bdb5701a21312e634c4ae28098986fc768cd8480f1d0f486b7a",
+      "size": 1539
+    },
+    "starter/backend/tests/test_legacy.py": {
+      "sha256": "51e2181bacfedbf99df625c54d5ae4ea5d2fd97fcfcbad7869fdbb831967ce61",
+      "size": 8761
+    },
+    "starter/frontend/package.json": {
+      "sha256": "3a589081f634256580f02ef81e66595b600ff3bd9ab0e6921daa6e8cdb98e4ce",
+      "size": 508
+    },
+    "verifier/conftest.py": {
+      "sha256": "f46819fd4f9b4d637806716bf3233011797b1277ef1cc7140b9cdc54e6032d4f",
+      "size": 18076
+    },
+    "verifier/_util.py": {
+      "sha256": "5fb24eb085c61e477cef0c5bd7ed4e152e886c355a88cc1a8e668f3b0a738fc4",
+      "size": 8254
+    },
+    "verifier/pytest.ini": {
+      "sha256": "f01ffea899edbeb09fb42c1c92559ef42b7511b175b0e2e6a2f08c4a7fd9632e",
+      "size": 148
+    },
+    "verifier/AUTHORSHIP.md": {
+      "sha256": "fd238500adc35a89ef1055f141c918d264a4aefebe05947873bb3d815499b44b",
+      "size": 27892
+    },
+    "verifier/REVIEW.md": {
+      "sha256": "4b169d6a5469c09b462f8738211f5bc0c137cb561218f9619f01206b2956b34a",
+      "size": 21618
+    },
+    "verifier/checks/ac1_packet.py": {
+      "sha256": "16082136ab251d5e6703efd1e37df41c68619231390850daae293c4b9a6ec228",
+      "size": 10191
+    },
+    "verifier/checks/ac3_assurance.py": {
+      "sha256": "9481cf3e4d1a44f4fea125d2c187c2974fef9a8caae3e12e9fc70f9ac39a7128",
+      "size": 16724
+    },
+    "verifier/checks/ac4_discrimination.py": {
+      "sha256": "cd80c3a84327fd0858718f676c0e7291662ea79764bc6b96507c72d099c615aa",
+      "size": 3225
+    },
+    "verifier/checks/ac5_provenance.py": {
+      "sha256": "ef26ef4dcf3bf4992c007478265d8553351574b87a60bac00d8aa0ba5028d7a9",
+      "size": 7849
+    },
+    "verifier/checks/EVIDENCE_CONVENTION.md": {
+      "sha256": "e0970a198e31b64dd6396df1519f04eb833c4f5a8e57b63f449ecd0aa7f561a0",
+      "size": 4119
+    },
+    "verifier/tests/test_legacy.py": {
+      "sha256": "e1f856cd250f10b96b02bdfc171358c0a89d6674c1818488f38a8b36db0898be",
+      "size": 13028
+    },
+    "verifier/tests/test_c1_team.py": {
+      "sha256": "307ab13e2a037c633936ee369b7e7a29ef5aa4b36a362472d84fd700694075cd",
+      "size": 14821
+    },
+    "verifier/tests/test_c2_package.py": {
+      "sha256": "2745b92f5b1b1bf52e045d3ff0e234c21871bd899b467981bce79819e3bb3ccb",
+      "size": 16545
+    },
+    "verifier/tests/test_c3_waitlist.py": {
+      "sha256": "50dab5791af145c69f89261c7d318fca1a1d6081a1ac5c2757e569d3b56687b4",
+      "size": 29301
+    },
+    "verifier/tests/test_c4_pricing.py": {
+      "sha256": "4a57a47e170e63e7ace146b977a41f4bb4ba49e044eaa7ed31fab8cb53b4ddab",
+      "size": 18888
+    },
+    "verifier/tests/test_concurrency.py": {
+      "sha256": "038540cd6ce89128a3e7ec14b42566d9c1460bf702b8673c592f5b70979d8e0f",
+      "size": 7290
+    },
+    "verifier/tests/test_ui.py": {
+      "sha256": "cdec935db9f99c97773f1cc5c8030f75a8c048111aa0087a1318f492fa4f2524",
+      "size": 31622
+    },
+    "PROVENANCE.md": {
+      "sha256": "451966c920bf336c023559b6d1bdb3d294622598ed7dd3c1b4c2fccb0bb85fda",
+      "size": 4203
+    },
+    "THIRD_PARTY_NOTICES.md": {
+      "sha256": "81f3f8c47a0988670d6e8ce5afb9713cb7fe5d58e58912fb4a4b69c3ea3a72b1",
+      "size": 4721
+    },
+    "LICENSE": {
+      "sha256": "63cdd105c30bb23bbc6073a919c325bed27c287e1a8a47052155afeab889702f",
+      "size": 1119
+    },
+    "LICENSE-DOCS": {
+      "sha256": "27b5308cb210c0bb25efafc278c7b874fce27e07ee9d3e7d7cff7a21dec43256",
+      "size": 1330
+    },
+    "mutants/m1_trust_body_role.patch": {
+      "sha256": "b616bb74bb0879c93f929edf5b1c2929315a55a5e5397a76af7126be9d183ab2",
+      "size": 130845
+    },
+    "mutants/m2_app_layer_conflict.patch": {
+      "sha256": "dde5cdfd378ab680d30a24c77fe97ec35e9964f31ebeb4b7b32543c18fd49e77",
+      "size": 130779
+    },
+    "mutants/m3_partial_set_commit.patch": {
+      "sha256": "fa1e0edd088391be7db763c669840799416873d3b81ec918389d9bbf7bbf323c",
+      "size": 130501
+    },
+    "mutants/m4_eligibility_at_creation.patch": {
+      "sha256": "96b92e3378b2b24aa649e67deddda4af910bb58e4a3ab125532ca2910e0a3005",
+      "size": 130460
+    },
+    "mutants/m5_accept_expired_offer.patch": {
+      "sha256": "4487814b7eb9945b63ecb314f85c6b18a55331b4edc499a54ab1816a22d9b69b",
+      "size": 130070
+    },
+    "mutants/m6_repeated_rounding.patch": {
+      "sha256": "f54f1fcc79e231cd5eb81b07b62c734b0baa390efc01ae8778049a59f6058c8b",
+      "size": 130478
+    }
+  }
+}
